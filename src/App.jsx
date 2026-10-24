@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useNotification } from './context/NotificationContext';
 import Layout from './components/layout/Layout';
+import WorkspacePages from './components/layout/WorkspacePages';
 import Login from './pages/Auth/Login';
 import StaffPinLogin from './pages/Auth/StaffPinLogin';
 import Dashboard from './pages/Dashboard/Dashboard';
@@ -39,8 +40,8 @@ export default function App() {
   if (staffLoading) return <div className="auth-screen"><div className="panel-card">Checking staff access…</div></div>;
   if (!activeStaff) return <StaffPinLogin />;
 
-  const renderContent = () => {
-    switch (currentTab) {
+  const renderContent = (page) => {
+    switch (page) {
       case 'pos':
         return <WholesalePOS />;
       case 'dashboard':
@@ -91,7 +92,7 @@ export default function App() {
     <Layout currentTab={currentTab} onSelectTab={setCurrentTab}>
       {isReadOnly && <div className="readonly-banner">View-only account · You can inspect every page, but changes are disabled.</div>}
       <div className={isReadOnly ? 'readonly-workspace' : ''} onClickCapture={blockReadOnlyAction} onSubmitCapture={event => { if (isReadOnly) { event.preventDefault(); event.stopPropagation(); notifyWarning('This staff account has view-only access.'); } }}>
-        {renderContent()}
+        <WorkspacePages key={`${user.id}:${activeStaff.id}`} currentPage={currentTab} renderPage={renderContent} />
       </div>
     </Layout>
   );

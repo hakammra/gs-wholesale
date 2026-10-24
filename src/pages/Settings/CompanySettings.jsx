@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
@@ -19,14 +20,19 @@ export default function CompanySettings() {
   const { user, trustedDevice, setupDevicePin, removeDevicePin } = useAuth();
   const { notifySuccess, notifyError, notifyWarning } = useNotification();
 
-  const [form, setForm] = useState(companySettings);
+  const [form, setForm] = useWorkspaceState('settings:form', companySettings);
+  const previousSettingsRef = useRef(companySettings);
   const [isSyncing, setIsSyncing] = useState(false);
   const logoInputRef = useRef(null);
   const restoreFileInputRef = useRef(null);
 
   useEffect(() => {
+    const previousSettings = previousSettingsRef.current;
+    previousSettingsRef.current = companySettings;
     if (companySettings && Object.keys(companySettings).length > 0) {
-      setForm(companySettings);
+      // Cloud refreshes may update the page while the user is editing it.
+      // Adopt fresh settings only if the form still matches the last snapshot.
+      if (JSON.stringify(form) === JSON.stringify(previousSettings)) setForm(companySettings);
     }
   }, [companySettings]);
 

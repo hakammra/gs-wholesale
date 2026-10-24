@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency } from '../../lib/formatters';
@@ -7,12 +8,12 @@ export default function SupplierList() {
   const { suppliers, saveSupplier, deleteSupplier, recordSupplierAdvance, currencies } = useBusiness();
   const { notifySuccess } = useNotification();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [editingSupplier, setEditingSupplier] = useState(null);
-  const [advanceSupplier, setAdvanceSupplier] = useState(null);
+  const [searchTerm, setSearchTerm] = useWorkspaceState('suppliers:searchTerm', '');
+  const [editingSupplier, setEditingSupplier] = useWorkspaceState('suppliers:editingSupplier', null);
+  const [advanceSupplier, setAdvanceSupplier] = useWorkspaceState('suppliers:advanceSupplier', null);
   const [isSavingAdvance, setIsSavingAdvance] = useState(false);
 
-  const [advanceForm, setAdvanceForm] = useState({
+  const [advanceForm, setAdvanceForm] = useWorkspaceState('suppliers:advanceForm', {
     foreign_amount: '',
     currency: 'USD',
     exchange_rate: 305.5,

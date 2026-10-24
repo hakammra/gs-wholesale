@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { formatCurrency } from '../../lib/formatters';
 
@@ -19,7 +20,7 @@ export default function CustomerHeader({
     ? `${customer.customer_code ? `${customer.customer_code} - ` : ''}${customer.business_name || customer.contact_person || 'Customer'}`
     : '';
 
-  const [customerQuery, setCustomerQuery] = useState(() => customerLabel(liveCustomer));
+  const [customerQuery, setCustomerQuery] = useWorkspaceState('pos-customer:query', () => customerLabel(liveCustomer));
   const [isCustomerListOpen, setIsCustomerListOpen] = useState(false);
   const [highlightedCustomerIndex, setHighlightedCustomerIndex] = useState(0);
   const customerPickerRef = useRef(null);

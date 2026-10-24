@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -16,13 +17,13 @@ export default function CashflowOverview() {
 
   const { notifySuccess, notifyError } = useNotification();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState('all'); // 'all' | 'inflow' | 'outflow' | 'capital' | 'cash' | 'bank' | 'cheque'
-  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
-  const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useWorkspaceState('cashflow:searchTerm', '');
+  const [filterType, setFilterType] = useWorkspaceState('cashflow:filterType', 'all'); // 'all' | 'inflow' | 'outflow' | 'capital' | 'cash' | 'bank' | 'cheque'
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useWorkspaceState('cashflow:isExpenseModalOpen', false);
+  const [isIncomeModalOpen, setIsIncomeModalOpen] = useWorkspaceState('cashflow:isIncomeModalOpen', false);
   const [isSavingEntry, setIsSavingEntry] = useState(false);
 
-  const [expenseForm, setExpenseForm] = useState({
+  const [expenseForm, setExpenseForm] = useWorkspaceState('cashflow:expenseForm', {
     amount: '',
     expense_category: 'General Expense',
     payment_date: new Date().toISOString().slice(0, 10),
@@ -36,7 +37,7 @@ export default function CashflowOverview() {
     notes: ''
   });
 
-  const [incomeForm, setIncomeForm] = useState({
+  const [incomeForm, setIncomeForm] = useWorkspaceState('cashflow:incomeForm', {
     amount: '',
     income_category: "Owner's Capital Investment (Initial)",
     payment_date: new Date().toISOString().slice(0, 10),

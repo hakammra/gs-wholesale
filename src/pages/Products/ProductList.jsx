@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency } from '../../lib/formatters';
@@ -23,11 +24,11 @@ export default function ProductList() {
 
   const { notifySuccess, notifyError, notifyWarning } = useNotification();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [editingProduct, setEditingProduct] = useState(null);
+  const [searchTerm, setSearchTerm] = useWorkspaceState('products:searchTerm', '');
+  const [selectedCategory, setSelectedCategory] = useWorkspaceState('products:selectedCategory', '');
+  const [editingProduct, setEditingProduct] = useWorkspaceState('products:editingProduct', null);
   const [isImporting, setIsImporting] = useState(false);
-  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useWorkspaceState('products:isCategoryModalOpen', false);
   const fileInputRef = useRef(null);
 
   const handleDeleteProduct = (p) => {

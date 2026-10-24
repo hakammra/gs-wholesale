@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -19,10 +20,10 @@ export default function CustomerList({ onNavigateTab }) {
 
   const { notifySuccess, notifyError, notifyWarning } = useNotification();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState('all'); // 'all' | 'has_balance' | 'good_standing'
-  const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id || null);
-  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'payments' | 'cheques' | 'aging'
+  const [searchTerm, setSearchTerm] = useWorkspaceState('customers:searchTerm', '');
+  const [filterType, setFilterType] = useWorkspaceState('customers:filterType', 'all'); // 'all' | 'has_balance' | 'good_standing'
+  const [selectedCustomerId, setSelectedCustomerId] = useWorkspaceState('customers:selectedCustomerId', customers[0]?.id || null);
+  const [activeTab, setActiveTab] = useWorkspaceState('customers:activeTab', 'invoices'); // 'invoices' | 'payments' | 'cheques' | 'aging'
   const customerProfileRef = useRef(null);
 
   const handleSelectCustomer = (customerId) => {
@@ -33,14 +34,14 @@ export default function CustomerList({ onNavigateTab }) {
   };
 
   // Modals
-  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
-  const [isSettlementModalOpen, setIsSettlementModalOpen] = useState(false);
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useWorkspaceState('customers:isCustomerModalOpen', false);
+  const [isSettlementModalOpen, setIsSettlementModalOpen] = useWorkspaceState('customers:isSettlementModalOpen', false);
   const [isSavingSettlement, setIsSavingSettlement] = useState(false);
   const [settlementReceipt, setSettlementReceipt] = useState(null);
   const [isSharingReceipt, setIsSharingReceipt] = useState(false);
-  const [customerModalMode, setCustomerModalMode] = useState('create'); // 'create' | 'edit'
+  const [customerModalMode, setCustomerModalMode] = useWorkspaceState('customers:customerModalMode', 'create'); // 'create' | 'edit'
 
-  const [customerForm, setCustomerForm] = useState({
+  const [customerForm, setCustomerForm] = useWorkspaceState('customers:customerForm', {
     id: null,
     business_name: '',
     contact_person: '',
@@ -54,7 +55,7 @@ export default function CustomerList({ onNavigateTab }) {
     credit_days: 30
   });
 
-  const [settlementForm, setSettlementForm] = useState({
+  const [settlementForm, setSettlementForm] = useWorkspaceState('customers:settlementForm', {
     amount: '',
     payment_date: new Date().toISOString().slice(0, 10),
     payment_method: 'cash', // 'cash' | 'bank' | 'cheque'

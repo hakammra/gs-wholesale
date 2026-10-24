@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
+import { useWorkspacePageActive } from '../../components/layout/WorkspacePages';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, calculateWholesaleItemPrice, calculateDocumentTotals, formatDate } from '../../lib/formatters';
@@ -14,6 +16,7 @@ import MarginOverrideModal from '../../components/pos/MarginOverrideModal';
 const DEFAULT_BILL = { id: 1, label: 'Bill 1', items: [], customer: null, docType: 'sales_invoice', discount: 0, source_reserved_doc_id: null };
 
 export default function WholesalePOS() {
+  const isPageActive = useWorkspacePageActive();
   const {
     postSalesDocument,
     saveCustomer,
@@ -63,10 +66,10 @@ export default function WholesalePOS() {
   const [isSharingReservation, setIsSharingReservation] = useState(false);
   const [isMarginOverrideOpen, setIsMarginOverrideOpen] = useState(false);
   const [pendingLowMarginItems, setPendingLowMarginItems] = useState([]);
-  const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
-  const [isReservationsModalOpen, setIsReservationsModalOpen] = useState(false);
-  const [isCreateReservationOpen, setIsCreateReservationOpen] = useState(false);
-  const [reservationForm, setReservationForm] = useState({
+  const [isAddCustomerOpen, setIsAddCustomerOpen] = useWorkspaceState('pos:isAddCustomerOpen', false);
+  const [isReservationsModalOpen, setIsReservationsModalOpen] = useWorkspaceState('pos:isReservationsModalOpen', false);
+  const [isCreateReservationOpen, setIsCreateReservationOpen] = useWorkspaceState('pos:isCreateReservationOpen', false);
+  const [reservationForm, setReservationForm] = useWorkspaceState('pos:reservationForm', {
     reservation_source: 'on_hand',
     customer_name: '',
     customer_phone: '',
@@ -78,7 +81,7 @@ export default function WholesalePOS() {
     cheque_branch: '',
     notes: ''
   });
-  const [newCustomerForm, setNewCustomerForm] = useState({
+  const [newCustomerForm, setNewCustomerForm] = useWorkspaceState('pos:newCustomerForm', {
     business_name: '', contact_person: '', phone: '', price_tier: 'Dealer', credit_limit: 500000, credit_days: 30
   });
 
@@ -197,6 +200,7 @@ export default function WholesalePOS() {
 
   // Keyboard shortcuts: F4/F10 for Payment Modal, F12 for Quick Cash, F9 for COD
   useEffect(() => {
+    if (!isPageActive) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'F4' || e.key === 'F10') {
         e.preventDefault();

@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { clearWorkspaceValues, workspaceAuthSessionKey } from '../lib/workspaceStorage';
 
 const AuthContext = createContext();
 
@@ -8,36 +9,62 @@ export function AuthProvider({ children }) {
   const [activeStaff, setActiveStaff] = useState(null);
   const [loading, setLoading] = useState(true);
   const [staffLoading, setStaffLoading] = useState(true);
+  const sessionKeyRef = useRef(null);
+  const staffRequestRef = useRef(0);
 
-  const refreshStaffSession = useCallback(async () => {
-    setStaffLoading(true);
-    const { data, error } = await supabase.rpc('get_wholesale_security_state');
-    if (error) {
-      setActiveStaff(null);
-      setStaffLoading(false);
+  const refreshStaffSession = useCallback(async ({ background = false } = {}) => {
+    const requestId = ++staffRequestRef.current;
+    if (!background) setStaffLoading(true);
+    try {
+      const { data, error } = await supabase.rpc('get_wholesale_security_state');
+      if (requestId !== staffRequestRef.current) return { success: false };
+      if (error) {
+        // A temporary offline refresh must not destroy an unfinished form.
+        // Database permissions still apply to every cloud operation.
+        if (!background) setActiveStaff(null);
+        return { success: false, error: error.message };
+      }
+      setActiveStaff(data?.active_staff || null);
+      return { success: true, staff: data?.active_staff || null };
+    } catch (error) {
+      if (!background && requestId === staffRequestRef.current) setActiveStaff(null);
       return { success: false, error: error.message };
+    } finally {
+      if (requestId === staffRequestRef.current) setStaffLoading(false);
     }
-    setActiveStaff(data?.active_staff || null);
-    setStaffLoading(false);
-    return { success: true, staff: data?.active_staff || null };
   }, []);
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(async ({ data }) => {
+    let refreshTimer;
+    const applySession = (session) => {
       if (!mounted) return;
-      setUser(data.session?.user || null);
+      const nextKey = workspaceAuthSessionKey(session);
+      const sameSession = nextKey !== null && nextKey === sessionKeyRef.current;
+      sessionKeyRef.current = nextKey;
+      setUser(session?.user || null);
       setLoading(false);
-      if (data.session?.user) await refreshStaffSession();
-      else setStaffLoading(false);
+      clearTimeout(refreshTimer);
+      if (!sameSession) {
+        ++staffRequestRef.current;
+        setActiveStaff(null);
+        setStaffLoading(Boolean(session?.user));
+      }
+      if (session?.user) {
+        // Supabase emits SIGNED_IN again on focus and TOKEN_REFRESHED during
+        // normal use. Recheck access without replacing the mounted workspace.
+        refreshTimer = setTimeout(() => refreshStaffSession({ background: sameSession }), 0);
+      } else {
+        setStaffLoading(false);
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted && sessionKeyRef.current === null) applySession(data.session);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user || null);
-      setActiveStaff(null);
-      if (session?.user) setTimeout(refreshStaffSession, 0);
-      else setStaffLoading(false);
+      applySession(session);
     });
-    return () => { mounted = false; subscription?.unsubscribe(); };
+    return () => { mounted = false; clearTimeout(refreshTimer); ++staffRequestRef.current; subscription?.unsubscribe(); };
   }, [refreshStaffSession]);
 
   const login = async (email, password) => {
@@ -75,7 +102,9 @@ export function AuthProvider({ children }) {
   };
 
   const lockStaff = async () => {
+    ++staffRequestRef.current;
     await supabase.rpc('lock_wholesale_staff');
+    ++staffRequestRef.current;
     setActiveStaff(null);
   };
 
@@ -93,7 +122,9 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    ++staffRequestRef.current;
     try { await supabase.auth.signOut(); } catch {}
+    try { clearWorkspaceValues(window.sessionStorage); } catch { /* Storage can be unavailable. */ }
     setUser(null);
     setActiveStaff(null);
   };

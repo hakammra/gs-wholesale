@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -35,42 +36,42 @@ export default function PurchaseDocumentsList({ onNavigateTab }) {
     return null;
   }, []);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedDoc, setSelectedDoc] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'drafts' | 'received'
-  const [isDirectPurchaseOpen, setIsDirectPurchaseOpen] = useState(() => !!savedDraft?.isDirectPurchaseOpen);
-  const [editingPurchaseId, setEditingPurchaseId] = useState(() => savedDraft?.editingPurchaseId || null);
-  const [hasDraftBanner, setHasDraftBanner] = useState(() => !!savedDraft?.isDirectPurchaseOpen);
+  const [searchTerm, setSearchTerm] = useWorkspaceState('purchases:searchTerm', '');
+  const [selectedDoc, setSelectedDoc] = useWorkspaceState('purchases:selectedDoc', null);
+  const [statusFilter, setStatusFilter] = useWorkspaceState('purchases:statusFilter', 'all'); // 'all' | 'drafts' | 'received'
+  const [isDirectPurchaseOpen, setIsDirectPurchaseOpen] = useWorkspaceState('purchases:isDirectPurchaseOpen', () => !!savedDraft?.isDirectPurchaseOpen);
+  const [editingPurchaseId, setEditingPurchaseId] = useWorkspaceState('purchases:editingPurchaseId', () => savedDraft?.editingPurchaseId || null);
+  const [hasDraftBanner, setHasDraftBanner] = useWorkspaceState('purchases:hasDraftBanner', () => !!savedDraft?.isDirectPurchaseOpen);
 
   // Direct Purchase Form State
-  const [supplierId, setSupplierId] = useState(() => savedDraft?.supplierId || suppliers[0]?.id || '');
-  const [purchaseDate, setPurchaseDate] = useState(() => savedDraft?.purchaseDate || new Date().toISOString().slice(0, 10));
-  const [paymentType, setPaymentType] = useState(() => savedDraft?.paymentType || 'credit');
-  const [chequeNo, setChequeNo] = useState(() => savedDraft?.chequeNo || '');
-  const [chequeDate, setChequeDate] = useState(() => savedDraft?.chequeDate || new Date().toISOString().slice(0, 10));
-  const [chequeBank, setChequeBank] = useState(() => savedDraft?.chequeBank || '');
+  const [supplierId, setSupplierId] = useWorkspaceState('purchases:supplierId', () => savedDraft?.supplierId || suppliers[0]?.id || '');
+  const [purchaseDate, setPurchaseDate] = useWorkspaceState('purchases:purchaseDate', () => savedDraft?.purchaseDate || new Date().toISOString().slice(0, 10));
+  const [paymentType, setPaymentType] = useWorkspaceState('purchases:paymentType', () => savedDraft?.paymentType || 'credit');
+  const [chequeNo, setChequeNo] = useWorkspaceState('purchases:chequeNo', () => savedDraft?.chequeNo || '');
+  const [chequeDate, setChequeDate] = useWorkspaceState('purchases:chequeDate', () => savedDraft?.chequeDate || new Date().toISOString().slice(0, 10));
+  const [chequeBank, setChequeBank] = useWorkspaceState('purchases:chequeBank', () => savedDraft?.chequeBank || '');
   const [isSaving, setIsSaving] = useState(false);
-  const [notes, setNotes] = useState(() => savedDraft?.notes || '');
-  const [items, setItems] = useState(() => savedDraft?.items || []);
+  const [notes, setNotes] = useWorkspaceState('purchases:notes', () => savedDraft?.notes || '');
+  const [items, setItems] = useWorkspaceState('purchases:items', () => savedDraft?.items || []);
 
   // Tree & Item Picker State (Shop-POS layout)
-  const [treeSearch, setTreeSearch] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState('all');
-  const [selectedLineProduct, setSelectedLineProduct] = useState(null);
-  const [lineDraft, setLineDraft] = useState({ qty: 1, unit_cost: 0 });
+  const [treeSearch, setTreeSearch] = useWorkspaceState('purchases:treeSearch', '');
+  const [selectedCategoryId, setSelectedCategoryId] = useWorkspaceState('purchases:selectedCategoryId', 'all');
+  const [selectedLineProduct, setSelectedLineProduct] = useWorkspaceState('purchases:selectedLineProduct', null);
+  const [lineDraft, setLineDraft] = useWorkspaceState('purchases:lineDraft', { qty: 1, unit_cost: 0 });
 
   // Quick Add Supplier Modal State
-  const [isAddSupplierOpen, setIsAddSupplierOpen] = useState(false);
-  const [newSupplierName, setNewSupplierName] = useState('');
-  const [newSupplierPhone, setNewSupplierPhone] = useState('');
+  const [isAddSupplierOpen, setIsAddSupplierOpen] = useWorkspaceState('purchases:isAddSupplierOpen', false);
+  const [newSupplierName, setNewSupplierName] = useWorkspaceState('purchases:newSupplierName', '');
+  const [newSupplierPhone, setNewSupplierPhone] = useWorkspaceState('purchases:newSupplierPhone', '');
 
   // Quick Add Product Modal State
-  const [isAddProductOpen, setIsAddProductOpen] = useState(false);
-  const [newProductName, setNewProductName] = useState('');
-  const [newProductCode, setNewProductCode] = useState('');
-  const [newProductCost, setNewProductCost] = useState('');
-  const [newProductWholesalePrice, setNewProductWholesalePrice] = useState('');
-  const [newProductCatId, setNewProductCatId] = useState('');
+  const [isAddProductOpen, setIsAddProductOpen] = useWorkspaceState('purchases:isAddProductOpen', false);
+  const [newProductName, setNewProductName] = useWorkspaceState('purchases:newProductName', '');
+  const [newProductCode, setNewProductCode] = useWorkspaceState('purchases:newProductCode', '');
+  const [newProductCost, setNewProductCost] = useWorkspaceState('purchases:newProductCost', '');
+  const [newProductWholesalePrice, setNewProductWholesalePrice] = useWorkspaceState('purchases:newProductWholesalePrice', '');
+  const [newProductCatId, setNewProductCatId] = useWorkspaceState('purchases:newProductCatId', '');
 
   // Auto-save form draft across page navigation
   useEffect(() => {

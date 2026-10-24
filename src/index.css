@@ -341,6 +341,9 @@ label input, label select, label textarea { margin-top: 6px; }
 .tab.active { background: var(--primary); border-color: var(--primary); font-weight: 700; }
 .add-tab { border-style: dashed; }
 
+.workspace-pages, .workspace-page { min-width: 0; }
+.workspace-page[hidden] { display: none !important; }
+
 .pos-workspace {
   display: flex;
   flex-direction: column;

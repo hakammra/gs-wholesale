@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -7,11 +8,11 @@ import { exportToExcel, parseExcelFile, downloadProductExcelTemplate } from '../
 export default function InventoryStockList() {
   const { products, stockBalances, stockMovements, importProductsFromExcel, categories, markProductAsDamaged } = useBusiness();
   const { notifySuccess, notifyError } = useNotification();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedProductMovements, setSelectedProductMovements] = useState(null);
-  const [damageProduct, setDamageProduct] = useState(null);
-  const [damageForm, setDamageForm] = useState({
+  const [searchTerm, setSearchTerm] = useWorkspaceState('inventory:searchTerm', '');
+  const [selectedCategory, setSelectedCategory] = useWorkspaceState('inventory:selectedCategory', '');
+  const [selectedProductMovements, setSelectedProductMovements] = useWorkspaceState('inventory:selectedProductMovements', null);
+  const [damageProduct, setDamageProduct] = useWorkspaceState('inventory:damageProduct', null);
+  const [damageForm, setDamageForm] = useWorkspaceState('inventory:damageForm', {
     quantity: 1,
     movement_date: new Date().toISOString().slice(0, 10),
     reason: 'Physical damage',

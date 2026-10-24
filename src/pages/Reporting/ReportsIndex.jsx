@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { REPORT_PRESETS, reportDateKey, reportRange, inReportRange, salesProfitData } from '../../lib/reportData';
@@ -23,10 +24,10 @@ const profitColumns = [
 
 export default function ReportsIndex() {
   const { salesDocuments = [], products = [], customers = [], stockBalances = {}, payments = [], cheques = [], companySettings = {} } = useBusiness();
-  const [reportType, setReportType] = useState('sales_profit');
-  const [preset, setPreset] = useState('this_month');
-  const [customStart, setCustomStart] = useState(reportDateKey().slice(0, 7) + '-01');
-  const [customEnd, setCustomEnd] = useState(reportDateKey());
+  const [reportType, setReportType] = useWorkspaceState('reports:reportType', 'sales_profit');
+  const [preset, setPreset] = useWorkspaceState('reports:preset', 'this_month');
+  const [customStart, setCustomStart] = useWorkspaceState('reports:customStart', reportDateKey().slice(0, 7) + '-01');
+  const [customEnd, setCustomEnd] = useWorkspaceState('reports:customEnd', reportDateKey());
   const range = reportRange(preset, customStart, customEnd);
   const invalidRange = !range.end || (preset === 'custom' && !range.start) || (range.start && range.start > range.end);
   const rangeLabel = (range.start ? formatDate(range.start) : 'Since start') + ' - ' + formatDate(range.end);

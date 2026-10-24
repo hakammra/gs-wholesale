@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
+import { useWorkspacePageActive } from '../../components/layout/WorkspacePages';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -7,6 +9,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { getArrivalShippingState, loadArrivalShippingState } from '../../lib/arrivalShipping';
 
 export default function TransitShipmentList({ onNavigateTab }) {
+  const isPageActive = useWorkspacePageActive();
   const {
     transitShipments = [],
     purchases = [],
@@ -44,75 +47,106 @@ export default function TransitShipmentList({ onNavigateTab }) {
     return null;
   }, []);
 
-  const [isFormOpen, setIsFormOpen] = useState(() => !!savedDraft?.isFormOpen);
-  const [editingShipmentId, setEditingShipmentId] = useState(() => savedDraft?.editingShipmentId || null);
-  const [hasDraftBanner, setHasDraftBanner] = useState(() => !!savedDraft?.isFormOpen);
-  const [selectedTransit, setSelectedTransit] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [isFormOpen, setIsFormOpen] = useWorkspaceState('transit:isFormOpen', () => !!savedDraft?.isFormOpen);
+  const [editingShipmentId, setEditingShipmentId] = useWorkspaceState('transit:editingShipmentId', () => savedDraft?.editingShipmentId || null);
+  const [hasDraftBanner, setHasDraftBanner] = useWorkspaceState('transit:hasDraftBanner', () => !!savedDraft?.isFormOpen);
+  const [selectedTransit, setSelectedTransit] = useWorkspaceState('transit:selectedTransit', null);
+  const [statusFilter, setStatusFilter] = useWorkspaceState('transit:statusFilter', 'all');
+  const [searchTerm, setSearchTerm] = useWorkspaceState('transit:searchTerm', '');
 
   // Arrival & Conversion Modal State
-  const [isReceiveModalOpen, setIsReceiveModalOpen] = useState(false);
-  const [shipmentToReceive, setShipmentToReceive] = useState(null);
-  const [arrivalDate, setArrivalDate] = useState(new Date().toISOString().slice(0, 10));
-  const [receivingItems, setReceivingItems] = useState([]);
-  const [arrivalNotes, setArrivalNotes] = useState('');
+  const [isReceiveModalOpen, setIsReceiveModalOpen] = useWorkspaceState('transit:isReceiveModalOpen', false);
+  const [shipmentToReceive, setShipmentToReceive] = useWorkspaceState('transit:shipmentToReceive', null);
+  const [arrivalDate, setArrivalDate] = useWorkspaceState('transit:arrivalDate', new Date().toISOString().slice(0, 10));
+  const [receivingItems, setReceivingItems] = useWorkspaceState('transit:receivingItems', []);
+  const [arrivalNotes, setArrivalNotes] = useWorkspaceState('transit:arrivalNotes', '');
   const [isSaving, setIsSaving] = useState(false);
   const [isReceiving, setIsReceiving] = useState(false);
-  const [arrivalShippingPaymentMethod, setArrivalShippingPaymentMethod] = useState('cash');
+  const [arrivalShippingPaymentMethod, setArrivalShippingPaymentMethod] = useWorkspaceState('transit:arrivalShippingPaymentMethod', 'cash');
   const [arrivalShippingAlreadyRecorded, setArrivalShippingAlreadyRecorded] = useState(false);
   const [arrivalRecordedShipping, setArrivalRecordedShipping] = useState(0);
   const [isLoadingArrival, setIsLoadingArrival] = useState(false);
-  const [arrivalShippingCheque, setArrivalShippingCheque] = useState({
+  const [arrivalShippingCheque, setArrivalShippingCheque] = useWorkspaceState('transit:arrivalShippingCheque', {
     cheque_no: '',
     cheque_date: new Date().toISOString().slice(0, 10),
     bank_name: ''
   });
 
   // Form State for New Stock in Transit
-  const [supplierId, setSupplierId] = useState(() => savedDraft?.supplierId || suppliers[0]?.id || '');
-  const [documentDate, setDocumentDate] = useState(() => savedDraft?.documentDate || new Date().toISOString().slice(0, 10));
-  const [expectedArrivalDate, setExpectedArrivalDate] = useState(
+  const [supplierId, setSupplierId] = useWorkspaceState('transit:supplierId', () => savedDraft?.supplierId || suppliers[0]?.id || '');
+  const [documentDate, setDocumentDate] = useWorkspaceState('transit:documentDate', () => savedDraft?.documentDate || new Date().toISOString().slice(0, 10));
+  const [expectedArrivalDate, setExpectedArrivalDate] = useWorkspaceState('transit:expectedArrivalDate',
     () => savedDraft?.expectedArrivalDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
   );
-  const [shippingMethod, setShippingMethod] = useState(() => savedDraft?.shippingMethod || 'Air Cargo');
-  const [externalReference, setExternalReference] = useState(() => savedDraft?.externalReference || '');
-  const [notes, setNotes] = useState(() => savedDraft?.notes || '');
-  const [goodsAmountPaid, setGoodsAmountPaid] = useState(() => Number(savedDraft?.goodsAmountPaid) || 0);
+  const [shippingMethod, setShippingMethod] = useWorkspaceState('transit:shippingMethod', () => savedDraft?.shippingMethod || 'Air Cargo');
+  const [externalReference, setExternalReference] = useWorkspaceState('transit:externalReference', () => savedDraft?.externalReference || '');
+  const [notes, setNotes] = useWorkspaceState('transit:notes', () => savedDraft?.notes || '');
+  const [goodsAmountPaid, setGoodsAmountPaid] = useWorkspaceState('transit:goodsAmountPaid', () => Number(savedDraft?.goodsAmountPaid) || 0);
 
   // Payment Selection
-  const [paymentType, setPaymentType] = useState(() => (
+  const [paymentType, setPaymentType] = useWorkspaceState('transit:paymentType', () => (
     savedDraft?.paymentType && savedDraft.paymentType !== 'credit' ? savedDraft.paymentType : 'cash'
   )); // Transit goods are paid when dispatched; shipping is paid separately on arrival.
-  const [chequeNo, setChequeNo] = useState(() => savedDraft?.chequeNo || '');
-  const [chequeDate, setChequeDate] = useState(() => savedDraft?.chequeDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-  const [chequeBank, setChequeBank] = useState(() => savedDraft?.chequeBank || '');
+  const [chequeNo, setChequeNo] = useWorkspaceState('transit:chequeNo', () => savedDraft?.chequeNo || '');
+  const [chequeDate, setChequeDate] = useWorkspaceState('transit:chequeDate', () => savedDraft?.chequeDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+  const [chequeBank, setChequeBank] = useWorkspaceState('transit:chequeBank', () => savedDraft?.chequeBank || '');
 
   // Items State (in direct LKR, no foreign currency conversion)
-  const [items, setItems] = useState(() => savedDraft?.items || []);
+  const [items, setItems] = useWorkspaceState('transit:items', () => savedDraft?.items || []);
 
   // Tree & Item Picker State (Shop-POS layout)
-  const [treeSearch, setTreeSearch] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState('all');
-  const [selectedLineProduct, setSelectedLineProduct] = useState(null);
-  const [lineDraft, setLineDraft] = useState({ qty: 1 });
-  const [isGroupManagerOpen, setIsGroupManagerOpen] = useState(false);
-  const [editingGroupId, setEditingGroupId] = useState(null);
-  const [groupDraft, setGroupDraft] = useState({ name: '', description: '', product_ids: [] });
-  const [groupProductSearch, setGroupProductSearch] = useState('');
+  const [treeSearch, setTreeSearch] = useWorkspaceState('transit:treeSearch', '');
+  const [selectedCategoryId, setSelectedCategoryId] = useWorkspaceState('transit:selectedCategoryId', 'all');
+  const [selectedLineProduct, setSelectedLineProduct] = useWorkspaceState('transit:selectedLineProduct', null);
+  const [lineDraft, setLineDraft] = useWorkspaceState('transit:lineDraft', { qty: 1 });
+  const [isGroupManagerOpen, setIsGroupManagerOpen] = useWorkspaceState('transit:isGroupManagerOpen', false);
+  const [editingGroupId, setEditingGroupId] = useWorkspaceState('transit:editingGroupId', null);
+  const [groupDraft, setGroupDraft] = useWorkspaceState('transit:groupDraft', { name: '', description: '', product_ids: [] });
+  const [groupProductSearch, setGroupProductSearch] = useWorkspaceState('transit:groupProductSearch', '');
 
   // Quick Add Supplier Modal State
-  const [isAddSupplierOpen, setIsAddSupplierOpen] = useState(false);
-  const [newSupplierName, setNewSupplierName] = useState('');
-  const [newSupplierPhone, setNewSupplierPhone] = useState('');
+  const [isAddSupplierOpen, setIsAddSupplierOpen] = useWorkspaceState('transit:isAddSupplierOpen', false);
+  const [newSupplierName, setNewSupplierName] = useWorkspaceState('transit:newSupplierName', '');
+  const [newSupplierPhone, setNewSupplierPhone] = useWorkspaceState('transit:newSupplierPhone', '');
 
   // Quick Add Product Modal State
-  const [isAddProductOpen, setIsAddProductOpen] = useState(false);
-  const [newProductName, setNewProductName] = useState('');
-  const [newProductCode, setNewProductCode] = useState('');
-  const [newProductCost, setNewProductCost] = useState('');
-  const [newProductWholesalePrice, setNewProductWholesalePrice] = useState('');
-  const [newProductCatId, setNewProductCatId] = useState('');
+  const [isAddProductOpen, setIsAddProductOpen] = useWorkspaceState('transit:isAddProductOpen', false);
+  const [newProductName, setNewProductName] = useWorkspaceState('transit:newProductName', '');
+  const [newProductCode, setNewProductCode] = useWorkspaceState('transit:newProductCode', '');
+  const [newProductCost, setNewProductCost] = useWorkspaceState('transit:newProductCost', '');
+  const [newProductWholesalePrice, setNewProductWholesalePrice] = useWorkspaceState('transit:newProductWholesalePrice', '');
+  const [newProductCatId, setNewProductCatId] = useWorkspaceState('transit:newProductCatId', '');
+
+  // Recheck payment metadata on resume while keeping the user's classification,
+  // quantities and unit costs. A restored draft is never submitted automatically.
+  useEffect(() => {
+    if (!isPageActive || !isReceiveModalOpen || !shipmentToReceive?.id) return undefined;
+    let requestId = 0;
+    const refreshShipping = async () => {
+      const request = ++requestId;
+      setIsLoadingArrival(true);
+      try {
+        const shipping = await loadArrivalShippingState(supabase, shipmentToReceive.id);
+        if (request !== requestId) return;
+        setArrivalRecordedShipping(shipping.amount);
+        setArrivalShippingAlreadyRecorded(shipping.amount > 0);
+      } catch (error) {
+        if (request === requestId) notifyError(`Could not refresh shipping payments: ${error.message}`);
+      } finally {
+        if (request === requestId) setIsLoadingArrival(false);
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshShipping(); };
+    refreshShipping();
+    window.addEventListener('focus', refreshShipping);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      ++requestId;
+      setIsLoadingArrival(false);
+      window.removeEventListener('focus', refreshShipping);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isPageActive, isReceiveModalOpen, shipmentToReceive?.id]);
 
   // Calculations
   const totalQty = items.reduce((sum, it) => sum + (Number(it.qty ?? it.shipped_qty) || 0), 0);
@@ -627,7 +661,7 @@ export default function TransitShipmentList({ onNavigateTab }) {
   // Confirm Arrival & Convert to Purchase Document
   const handleConfirmArrival = async (e) => {
     e.preventDefault();
-    if (!shipmentToReceive || isReceiving) return;
+    if (!shipmentToReceive || isReceiving || isLoadingArrival) return;
 
     const sourceLines = shipmentToReceive.items || [];
     for (const sourceLine of sourceLines) {
@@ -1926,7 +1960,7 @@ export default function TransitShipmentList({ onNavigateTab }) {
                 <button type="button" onClick={() => setIsReceiveModalOpen(false)} className="secondary-button">
                   Cancel
                 </button>
-                <button type="submit" disabled={isReceiving} className="primary-button" style={{ background: '#52e37e', color: '#000', fontWeight: 800 }}>
+                <button type="submit" disabled={isReceiving || isLoadingArrival} className="primary-button" style={{ background: '#52e37e', color: '#000', fontWeight: 800 }}>
                   {isReceiving ? 'Receiving…' : 'Confirm Arrival & Convert to Purchase Document'}
                 </button>
               </div>

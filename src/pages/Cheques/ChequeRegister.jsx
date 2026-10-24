@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -8,12 +9,12 @@ const PENDING_STATUSES = new Set(['received', 'held', 'deposited']);
 export default function ChequeRegister() {
   const { cheques = [], updateChequeStatus } = useBusiness();
   const { notifySuccess } = useNotification();
-  const [directionFilter, setDirectionFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [actionCheque, setActionCheque] = useState(null);
-  const [actionType, setActionType] = useState('clear');
-  const [returnReason, setReturnReason] = useState('Insufficient Funds');
+  const [directionFilter, setDirectionFilter] = useWorkspaceState('cheques:directionFilter', 'all');
+  const [statusFilter, setStatusFilter] = useWorkspaceState('cheques:statusFilter', 'all');
+  const [searchTerm, setSearchTerm] = useWorkspaceState('cheques:searchTerm', '');
+  const [actionCheque, setActionCheque] = useWorkspaceState('cheques:actionCheque', null);
+  const [actionType, setActionType] = useWorkspaceState('cheques:actionType', 'clear');
+  const [returnReason, setReturnReason] = useWorkspaceState('cheques:returnReason', 'Insufficient Funds');
   const [isSaving, setIsSaving] = useState(false);
 
   const filteredCheques = useMemo(() => cheques

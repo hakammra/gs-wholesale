@@ -1,4 +1,6 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
+import { useWorkspacePageActive } from '../layout/WorkspacePages';
 import { useBusiness } from '../../context/BusinessContext';
 import { formatCurrency, calculateWholesaleItemPrice } from '../../lib/formatters';
 
@@ -6,14 +8,16 @@ const TRANSIT_GROUPS_FOLDER_ID = '__transit_groups__';
 const UNCATEGORIZED_FOLDER_ID = '__uncategorized__';
 
 export default function ProductSearchGrid({ onAddToCart, customer }) {
+  const isPageActive = useWorkspacePageActive();
   const { products = [], categories = [], transitGroups = [], transitShipments = [], salesDocuments = [], stockBalances = {}, getCategoryPath } = useBusiness();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [currentFolderId, setCurrentFolderId] = useState(null); // null = root
-  const [stockView, setStockView] = useState('on_hand');
+  const [searchTerm, setSearchTerm] = useWorkspaceState('pos-catalog:searchTerm', '');
+  const [currentFolderId, setCurrentFolderId] = useWorkspaceState('pos-catalog:currentFolderId', null); // null = root
+  const [stockView, setStockView] = useWorkspaceState('pos-catalog:stockView', 'on_hand');
   const inputRef = useRef(null);
 
   // Focus shortcut '/'
   useEffect(() => {
+    if (!isPageActive) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === '/' && document.activeElement !== inputRef.current) {
         e.preventDefault();
@@ -22,7 +26,7 @@ export default function ProductSearchGrid({ onAddToCart, customer }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isPageActive]);
 
   // Helper to get all descendant category IDs for a folder
   const getAllDescendantCatIds = (folderId) => {

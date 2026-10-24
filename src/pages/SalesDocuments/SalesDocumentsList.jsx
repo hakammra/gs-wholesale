@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
@@ -12,13 +13,13 @@ export default function SalesDocumentsList() {
   } = useBusiness();
   const { notifySuccess, notifyError } = useNotification();
 
-  const [activeTab, setActiveTab] = useState('all'); // all, reserved, invoices, quotations
-  const [filterStatus, setFilterStatus] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedDocId, setSelectedDocId] = useState(salesDocuments[0]?.id || null);
-  const [editingDocument, setEditingDocument] = useState(null);
-  const [editForm, setEditForm] = useState(null);
-  const [addProductId, setAddProductId] = useState('');
+  const [activeTab, setActiveTab] = useWorkspaceState('sales:activeTab', 'all'); // all, reserved, invoices, quotations
+  const [filterStatus, setFilterStatus] = useWorkspaceState('sales:filterStatus', '');
+  const [searchTerm, setSearchTerm] = useWorkspaceState('sales:searchTerm', '');
+  const [selectedDocId, setSelectedDocId] = useWorkspaceState('sales:selectedDocId', salesDocuments[0]?.id || null);
+  const [editingDocument, setEditingDocument] = useWorkspaceState('sales:editingDocument', null);
+  const [editForm, setEditForm] = useWorkspaceState('sales:editForm', null);
+  const [addProductId, setAddProductId] = useWorkspaceState('sales:addProductId', '');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isSharingInvoice, setIsSharingInvoice] = useState(false);
 
