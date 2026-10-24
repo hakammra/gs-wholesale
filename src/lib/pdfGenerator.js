@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatCurrency, formatDate } from './formatters';
 import { getDefaultLogoDataUrl } from './defaultLogo';
+import { exchangeDisplayDocument } from './posReturns';
 
 const fmtNum = (num) => Number(num || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtRs = (num) => `Rs.${fmtNum(num)}`;
@@ -38,6 +39,7 @@ export const resolveItemCode = (it, products = []) => {
 };
 
 export function generateInvoicePDF(doc, companySettings = {}, customer = null, paperSize = 'A4', products = [], options = {}) {
+  doc = exchangeDisplayDocument(doc);
   const docConfig = paperSize === 'A5' ? { orientation: 'landscape', format: 'a5' } : { orientation: 'portrait', format: 'a4' };
   const pdf = new jsPDF(docConfig);
   const isReservation = doc.doc_type === 'reserved_order' || doc.doc_type === 'sales_order' || doc.status === 'reserved';
@@ -594,6 +596,7 @@ function triggerBrowserPrint(htmlContent, title = 'Document') {
 }
 
 export function printInvoiceDocument(doc, companySettings = {}, customer = null, paperSize = 'A4', products = []) {
+  doc = exchangeDisplayDocument(doc);
   const isReservation = doc.doc_type === 'reserved_order' || doc.doc_type === 'sales_order' || doc.status === 'reserved';
   const businessName = companySettings.business_name || 'Gatronix Store - Wholesale';
   const addressLine1 = companySettings.address_line1 || '43/H1, Kandy Road';

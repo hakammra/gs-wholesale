@@ -16,6 +16,7 @@ export default function PosCart({
   onSplitWarranty,
   onUpdateWarrantyNote,
   onRemoveItem,
+  onReturnDamaged,
   onChangeCartDiscount,
   onClearCart,
   onReserve,
@@ -82,8 +83,9 @@ export default function PosCart({
     onChangeCartDiscount?.(type, val);
   };
 
-  const isCheckoutDisabled = items.length === 0 || hasInTransitItem || hasOverLimitItem;
-  const isReserveDisabled = items.length === 0 || hasOverLimitItem;
+  const hasReturns = items.some(item => item.is_return);
+  const isCheckoutDisabled = items.length === 0 || hasInTransitItem || hasOverLimitItem || totals.grand_total < 0;
+  const isReserveDisabled = items.length === 0 || hasOverLimitItem || hasReturns;
 
   return (
     <div className="pos-cart-shell" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--card-bg)' }}>
@@ -408,6 +410,16 @@ export default function PosCart({
       {/* 2. TWO-ROW STRUCTURED CART ITEMS (Fits comfortably with zero horizontal scroll) */}
       <div className="pos-cart-cards-container">
         {items.map((item, idx) => {
+          if (item.is_return) return <div key={idx} className="pos-cart-card pos-return-card">
+            <div className="pos-return-line-heading"><strong>↩ {item.product?.name}</strong><button type="button" className="secondary-button small-button" aria-label="Remove return" onClick={() => onRemoveItem?.(idx)}>×</button></div>
+            <small>Return from {item.original_invoice_no} · {item.product?.item_code}</small>
+            <div className="pos-return-choice-controls">
+              <label>Return qty<input type="number" min="0.01" max={item.return_max_qty} step="0.01" value={Math.abs(Number(item.qty))} onChange={event => onUpdateQty?.(idx, Number(event.target.value))} /></label>
+              <label className="pos-return-damaged"><input type="checkbox" checked={!!item.return_damaged} onChange={event => onReturnDamaged?.(idx, event.target.checked)} />Damaged</label>
+              <span>{item.return_damaged ? 'To damaged stock' : 'Back to sellable stock'}</span>
+              <strong className="mono amount-out">{item.qty} × {formatCurrency(item.unit_price)} = {formatCurrency(Number(item.qty) * Number(item.unit_price))}</strong>
+            </div>
+          </div>;
           const isWarranty = !!item.is_warranty_replacement;
           const unitPrice = isWarranty ? 0 : (Number(item.unit_price) || 0);
           const qty = Number(item.qty) || 1;

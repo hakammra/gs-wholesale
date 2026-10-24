@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useWorkspacePageActive } from '../../components/layout/WorkspacePages';
 import { useBusiness } from '../../context/BusinessContext';
@@ -12,6 +12,8 @@ import ProductSearchGrid from '../../components/pos/ProductSearchGrid';
 import PosCart from '../../components/pos/PosCart';
 import PaymentModal from '../../components/pos/PaymentModal';
 import MarginOverrideModal from '../../components/pos/MarginOverrideModal';
+import ReturnPicker from '../../components/pos/ReturnPicker';
+import { exchangeCartTotals, exchangeDisplayDocument, makeReturnCartLine, outgoingSubtotal } from '../../lib/posReturns';
 
 const DEFAULT_BILL = { id: 1, label: 'Bill 1', items: [], customer: null, docType: 'sales_invoice', discount: 0, source_reserved_doc_id: null };
 
@@ -60,6 +62,8 @@ export default function WholesalePOS() {
 
   // Modals
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [isReturnOpen, setIsReturnOpen] = useState(false);
+  const submittingRef = useRef(false);
   const [completedSaleDoc, setCompletedSaleDoc] = useState(null);
   const [completedReservationDoc, setCompletedReservationDoc] = useState(null);
   const [isSharingInvoice, setIsSharingInvoice] = useState(false);
@@ -86,10 +90,12 @@ export default function WholesalePOS() {
   });
 
   const effectiveCartDiscount = currentTab.discount_type === 'percent'
-    ? Number(((currentTab.items.reduce((s, it) => s + (it.is_warranty_replacement ? 0 : Math.max(0, (Number(it.qty) * Number(it.unit_price)) - (Number(it.discount_amount) || 0))), 0) * (Number(currentTab.discount_value) || 0)) / 100).toFixed(2))
+    ? Number(((outgoingSubtotal(currentTab.items) * (Number(currentTab.discount_value) || 0)) / 100).toFixed(2))
     : (Number(currentTab.discount) || 0);
 
-  const totals = calculateDocumentTotals(currentTab.items, effectiveCartDiscount, 0);
+  const hasReturns = currentTab.items.some(item => item.is_return);
+  const totals = hasReturns ? exchangeCartTotals(currentTab.items, effectiveCartDiscount)
+    : calculateDocumentTotals(currentTab.items, effectiveCartDiscount, 0);
 
   const requireWholesaleCustomer = () => {
     if (currentTab.customer?.id) return true;
@@ -160,6 +166,7 @@ export default function WholesalePOS() {
   );
 
   const handleQuickCash = () => {
+    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -169,10 +176,11 @@ export default function WholesalePOS() {
       payment_lines: [{ method: 'cash', amount: totals.grand_total, currency: 'LKR' }],
       cheque_details: null,
       notes: 'Quick Cash Sale'
-    });
+    }).catch(() => {});
   };
 
   const handleQuickCredit = () => {
+    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -182,10 +190,11 @@ export default function WholesalePOS() {
       payment_lines: [{ method: 'credit', amount: totals.grand_total, currency: 'LKR' }],
       cheque_details: null,
       notes: 'Credit / Pay Later Sale'
-    });
+    }).catch(() => {});
   };
 
   const handleQuickCod = () => {
+    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -195,12 +204,13 @@ export default function WholesalePOS() {
       payment_lines: [{ method: 'cod', amount: totals.grand_total, currency: 'LKR' }],
       cheque_details: null,
       notes: 'Cash on Delivery (COD) Sale'
-    });
+    }).catch(() => {});
   };
 
   // Keyboard shortcuts: F4/F10 for Payment Modal, F12 for Quick Cash, F9 for COD
   useEffect(() => {
     if (!isPageActive) return undefined;
+    if (isReturnOpen || isPaymentOpen || isAddCustomerOpen || isCreateReservationOpen || isReservationsModalOpen || isMarginOverrideOpen || completedSaleDoc || completedReservationDoc) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === 'F4' || e.key === 'F10') {
         e.preventDefault();
@@ -248,6 +258,7 @@ export default function WholesalePOS() {
     handleUpdateCurrentTab(tab => {
       const existingIdx = tab.items.findIndex(it =>
         it.product.id === product.id &&
+        !it.is_return &&
         Boolean(it.is_warranty_replacement) === Boolean(isWarranty)
       );
 
@@ -339,6 +350,7 @@ export default function WholesalePOS() {
   };
 
   const handleReserveBill = () => {
+    if (hasReturns) { notifyWarning('Return items must be exchanged now, not reserved.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Cannot reserve an empty bill. Add products first.');
       return;
@@ -372,6 +384,7 @@ export default function WholesalePOS() {
   // Confirm and Save Reservation with Optional Advance
   const handleConfirmReservation = async (e) => {
     e.preventDefault();
+    if (hasReturns) { notifyWarning('A bill containing returns cannot be reserved.'); return; }
     if (!requireWholesaleCustomer()) return;
     const advAmt = Number(reservationForm.advance_amount) || 0;
 
@@ -482,6 +495,7 @@ export default function WholesalePOS() {
       return;
     }
     if (!requireWholesaleCustomer()) return;
+    if (totals.grand_total < 0) { notifyWarning('Add replacement items until the total is zero or more. Cash refunds are not available.'); return; }
     if (!currentTab.source_reserved_doc_id && currentTab.items.some(item => item.product?.pos_transit_only || item.product?.is_transit_group)) {
       notifyWarning('Items selected from the In Transit tab cannot be invoiced yet. Use Reserve Stock, then convert the reservation after arrival.');
       return;
@@ -492,7 +506,7 @@ export default function WholesalePOS() {
     const minMarginPct = companySettings?.min_profit_pct || 5.0;
 
     currentTab.items.forEach(it => {
-      if (it.is_warranty_replacement) return; // Skip intentional Rs. 0 warranty replacements
+      if (it.is_warranty_replacement || it.is_return) return; // Returns keep their original prices.
       const cost = it.unit_cost_snapshot || it.product.weighted_cost_lkr || 0;
       if (cost > 0 && it.unit_price > 0) {
         const marginPct = ((it.unit_price - cost) / it.unit_price) * 100;
@@ -516,7 +530,11 @@ export default function WholesalePOS() {
   };
 
   const handleCompleteSale = async (paymentData) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     try {
+      if (totals.grand_total < 0) throw new Error('Add replacements until the bill total is zero or more.');
+      if (hasReturns && currentTab.source_reserved_doc_id) throw new Error('Complete reservations separately from exchanges.');
       if (!currentTab.customer?.id) {
         throw new Error('Select a wholesale customer before completing this sale.');
       }
@@ -525,6 +543,7 @@ export default function WholesalePOS() {
       }
       const docPayload = {
         doc_type: 'sales_invoice',
+        exchange_id: currentTab.exchange_id,
         source_reserved_doc_id: currentTab.source_reserved_doc_id || null,
         customer_id: currentTab.customer.id,
         customer_name: currentTab.customer.business_name,
@@ -561,7 +580,7 @@ export default function WholesalePOS() {
 
       // Open Sale Completed Modal displaying the invoice and outstanding balance with download/print options
       setCompletedSaleDoc({
-        ...postedDoc,
+        ...exchangeDisplayDocument(postedDoc),
         customer: updatedCust,
         customer_receivable: outstanding
       });
@@ -574,13 +593,16 @@ export default function WholesalePOS() {
         discount: 0,
         discount_value: 0,
         discount_type: 'amount',
-        source_reserved_doc_id: null
+        source_reserved_doc_id: null,
+        exchange_id: null
       }));
 
       setIsPaymentOpen(false);
     } catch (err) {
       notifyError('Failed to post sales invoice: ' + err.message);
       throw err;
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -662,11 +684,24 @@ export default function WholesalePOS() {
       {/* POS Top Customer Header */}
       <CustomerHeader
         selectedCustomer={currentTab.customer}
-        onSelectCustomer={(cust) => handleUpdateCurrentTab(t => ({ ...t, customer: cust }))}
+        onSelectCustomer={(cust) => handleUpdateCurrentTab(t => ({ ...t, customer: cust,
+          items: t.customer?.id !== cust?.id ? t.items.filter(item => !item.is_return) : t.items,
+          exchange_id: t.customer?.id !== cust?.id ? null : t.exchange_id }))}
         onOpenAddCustomer={() => setIsAddCustomerOpen(true)}
         docType={currentTab.docType}
         onChangeDocType={(dt) => handleUpdateCurrentTab(t => ({ ...t, docType: dt }))}
       />
+      <div className="pos-return-toolbar"><button type="button" className="secondary-button" disabled={!currentTab.customer?.id || !!currentTab.source_reserved_doc_id}
+        onClick={() => setIsReturnOpen(true)} title="Select this customer's original invoice items">↩ Return items</button>
+        {hasReturns && <span>Return credit {formatCurrency(totals.return_total)} · {totals.grand_total < 0 ? 'Add replacements to continue' : 'Only the difference is payable'}</span>}
+      </div>
+      {isReturnOpen && currentTab.customer && <ReturnPicker key={currentTab.customer.id} customer={currentTab.customer} cartItems={currentTab.items}
+        onClose={() => setIsReturnOpen(false)} onAdd={(item, qty, damaged) => handleUpdateCurrentTab(tab => {
+          if (tab.customer?.id !== item.customer_id) return tab;
+          const used = tab.items.filter(line => line.is_return && line.original_item_id === item.id).reduce((sum, line) => sum + Math.abs(Number(line.qty)), 0);
+          if (used + qty > Number(item.remaining_qty)) return tab;
+          return { ...tab, exchange_id: tab.exchange_id || crypto.randomUUID(), items: [...tab.items, makeReturnCartLine(item, qty, damaged)] };
+        })} />}
 
       {/* Main Split Body: Left Bill Items (Cart) | Right Products Catalog & Search */}
       <div className="pos-main-split">
@@ -700,6 +735,12 @@ export default function WholesalePOS() {
             totals={totals}
             onUpdateQty={(idx, newQty) => handleUpdateCurrentTab(tab => {
               const updated = [...tab.items];
+              if (updated[idx].is_return) {
+                const item = updated[idx];
+                const other = updated.filter((line, index) => index !== idx && line.is_return && line.original_item_id === item.original_item_id).reduce((sum, line) => sum + Math.abs(Number(line.qty)), 0);
+                updated[idx] = { ...item, qty: -Math.min(Math.max(0.01, Math.abs(Number(newQty))), item.return_max_qty - other) };
+                return { ...tab, items: updated };
+              }
               if (newQty <= 0) {
                 updated.splice(idx, 1);
               } else {
@@ -709,17 +750,20 @@ export default function WholesalePOS() {
             })}
             onUpdateUnitPrice={(idx, newPrice) => handleUpdateCurrentTab(tab => {
               const updated = [...tab.items];
+              if (updated[idx].is_return) return tab;
               updated[idx].unit_price = Number(newPrice) || 0;
               return { ...tab, items: updated };
             })}
             onUpdateItemDiscount={(idx, discAmount) => handleUpdateCurrentTab(tab => {
               const updated = [...tab.items];
+              if (updated[idx].is_return) return tab;
               updated[idx].discount_amount = Math.max(0, Number(discAmount) || 0);
               return { ...tab, items: updated };
             })}
             onToggleWarranty={(idx) => handleUpdateCurrentTab(tab => {
               const updated = [...tab.items];
               const it = updated[idx];
+              if (it.is_return) return tab;
               const isW = !it.is_warranty_replacement;
               const normalPrice = calculateWholesaleItemPrice(it.product, it.qty, tab.customer, []);
               updated[idx] = {
@@ -742,6 +786,7 @@ export default function WholesalePOS() {
               updated.splice(idx, 1);
               return { ...tab, items: updated };
             })}
+            onReturnDamaged={(idx, damaged) => handleUpdateCurrentTab(tab => ({ ...tab, items: tab.items.map((item, index) => index === idx && item.is_return ? { ...item, return_damaged: damaged } : item) }))}
             onChangeCartDiscount={(type, value) => handleUpdateCurrentTab(tab => {
               const numVal = Math.max(0, Number(value) || 0);
               return {
@@ -749,7 +794,7 @@ export default function WholesalePOS() {
                 discount_type: type,
                 discount_value: numVal,
                 discount: type === 'percent'
-                  ? Number(((tab.items.reduce((s, it) => s + (it.is_warranty_replacement ? 0 : Math.max(0, (Number(it.qty) * Number(it.unit_price)) - (Number(it.discount_amount) || 0))), 0) * numVal) / 100).toFixed(2))
+                  ? Number(((outgoingSubtotal(tab.items) * numVal) / 100).toFixed(2))
                   : numVal
               };
             })}

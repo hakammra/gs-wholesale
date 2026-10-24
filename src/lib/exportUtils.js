@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { exchangeDisplayDocument } from './posReturns';
 
 export function exportToExcel(data, fileName = 'export') {
   const ws = XLSX.utils.json_to_sheet(data);
@@ -89,6 +90,7 @@ const formatWhatsAppCurrency = (amount) => Number(amount || 0).toLocaleString('e
 });
 
 export function buildWhatsAppInvoiceMessage(doc, businessName = 'GS WHOLESALE') {
+  doc = exchangeDisplayDocument(doc);
   return [
     `*${businessName}*`,
     `Invoice: ${doc.doc_no || '-'}`,

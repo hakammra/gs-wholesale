@@ -5,6 +5,7 @@ import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { createInvoicePDFFile, generateInvoicePDF, printInvoiceDocument } from '../../lib/pdfGenerator';
 import { buildWhatsAppInvoiceMessage, buildWhatsAppReservationMessage, exportToExcel, shareWhatsAppContent } from '../../lib/exportUtils';
+import { isReturnProtected } from '../../lib/posReturns';
 
 export default function SalesDocumentsList() {
   const {
@@ -292,7 +293,7 @@ export default function SalesDocumentsList() {
                 </button>
               )}
 
-              {!['cancelled', 'converted_to_sale', 'returned'].includes(selectedDoc.status) && (
+              {!isReturnProtected(selectedDoc, salesDocuments) && !['cancelled', 'converted_to_sale', 'returned'].includes(selectedDoc.status) && (
                 <button
                   type="button"
                   onClick={() => openEditDocument(selectedDoc)}
@@ -304,7 +305,7 @@ export default function SalesDocumentsList() {
                 </button>
               )}
 
-              <button
+              {!isReturnProtected(selectedDoc, salesDocuments) && <button
                 type="button"
                 onClick={() => {
                   if (window.confirm(`Are you sure you want to delete ${selectedDoc.doc_type?.replace('_', ' ')} "${selectedDoc.doc_no}"? This will reverse any stock and account balance impact.`)) {
@@ -318,7 +319,7 @@ export default function SalesDocumentsList() {
               >
                 <span className="icon">🗑</span>
                 <span>Delete Doc</span>
-              </button>
+              </button>}
             </>
           )}
         </div>
@@ -470,6 +471,9 @@ export default function SalesDocumentsList() {
 
         {/* Selected Document Line Items */}
         <div className="item-table">
+          {selectedDoc?.exchange_return_total > 0 && <div className="pos-return-toolbar"><span>
+            New items: {formatCurrency(selectedDoc.grand_total)} · Return credit: {formatCurrency(selectedDoc.exchange_return_total)} · Net bill: {formatCurrency(Number(selectedDoc.grand_total) - Number(selectedDoc.exchange_return_total))}. Original invoices and return credits are retained for reporting.
+          </span></div>}
           {selectedDoc ? (
             <table>
               <thead>
@@ -482,12 +486,13 @@ export default function SalesDocumentsList() {
                 </tr>
               </thead>
               <tbody>
-                {(selectedDoc.items || []).map((it, idx) => {
+                {[...(selectedDoc.items || []), ...(selectedDoc.exchange_returns || [])].map((it, idx) => {
                   const isW = !!it.is_warranty_replacement;
                   return (
                     <tr key={idx}>
                       <td>
                         <div style={{ fontWeight: 700 }}>{it.product_name || it.product?.name || 'Item'}</div>
+                        {it.is_return && <small className="amount-out">{it.notes}</small>}
                         {isSelectedReserved && (
                           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
                             Reserved — current: {Number(it.reserved_on_hand_qty) || 0}, transit: {Number(it.reserved_in_transit_qty) || 0}

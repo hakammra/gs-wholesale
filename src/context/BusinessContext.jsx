@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { firstCell } from '../lib/exportUtils';
 import { getTransitGroupLineId, isTransitGroupLine } from '../lib/transitLineUtils';
 import { loadArrivalShippingState } from '../lib/arrivalShipping';
+import { isReturnProtected } from '../lib/posReturns';
 
 const BusinessContext = createContext();
 
@@ -3668,6 +3669,9 @@ export function BusinessProvider({ children }) {
 
       // 7. Sync Sales Documents
       for (const doc of salesDocuments) {
+        // Return/exchange documents are already committed atomically in cloud.
+        // Generic cache upload must never recreate credits as ordinary invoices.
+        if (doc.doc_type === 'credit_note' || isReturnProtected(doc, salesDocuments)) continue;
         const dId = isValidUUID(doc.id) ? doc.id : generateUUID();
         const custId = isValidUUID(doc.customer_id) ? doc.customer_id : null;
         await supabase.from('sales_documents').upsert({
@@ -3739,8 +3743,17 @@ export function BusinessProvider({ children }) {
     }
   };
 
+  const ensureResetHasNoExchangeHistory = async () => {
+    // Exchange history is deliberately immutable. Reject before clearing caches
+    // or starting an old multi-table wipe, rather than leave partial balances.
+    const { count, error } = await supabase.from('sales_documents').select('id', { count: 'exact', head: true }).not('wholesale_exchange_id', 'is', null);
+    if (error && error.code !== '42703') throw error;
+    if (count > 0) throw new Error('A bulk reset is blocked because completed exchanges exist. Their linked stock and payment history must be retained.');
+  };
+
   // Clean Reset: Wipe All Added Data
   const resetAllData = async () => {
+    await ensureResetHasNoExchangeHistory();
     setProducts([]);
     setTransitGroups([]);
     setStockBalances({});
@@ -3801,6 +3814,7 @@ export function BusinessProvider({ children }) {
 
   // Reset Transactions Only (Keep Products & Master Catalog)
   const resetTransactionsOnly = async () => {
+    await ensureResetHasNoExchangeHistory();
     setStockMovements([]);
     setTransitShipments([]);
     setPurchases([]);
@@ -3867,8 +3881,40 @@ export function BusinessProvider({ children }) {
     notifySuccess('All transactions, orders, and documents cleared. Master products and customers retained.');
   };
 
+  const findReturnItems = async (customerId, query = '') => {
+    const { data, error } = await supabase.rpc('wholesale_return_candidates_v20', { p_customer_id: customerId, p_query: query });
+    if (error) throw new Error(`${error.message}. Run database migration 020_wholesale_pos_exchanges.sql if it has not been applied.`);
+    return data || [];
+  };
+
+  const postExchange = async (docData) => {
+    if (isReadOnly) throw new Error('Administrator access is required to complete exchanges.');
+    if (docData.source_reserved_doc_id || docData.doc_type !== 'sales_invoice') throw new Error('Exchanges must be completed as a separate invoice.');
+    const request = {
+      customer_id: docData.customer_id, discount: Number(docData.discount_amount) || 0, notes: docData.notes || '',
+      items: (docData.items || []).map(item => item.is_return ? {
+        original_item_id: item.original_item_id, qty: Math.abs(Number(item.qty)), damaged: !!item.return_damaged
+      } : { product_id: item.product_id || item.product?.id, qty: Number(item.qty), unit_price: Number(item.unit_price),
+        discount: Number(item.discount_amount) || 0, warranty: !!item.is_warranty_replacement, notes: item.warranty_note || '' }),
+      payments: (docData.payment_lines || []).map(line => ({ method: line.method, amount: Number(line.amount) || 0,
+        reference: line.reference || '', cheque_details: line.cheque_details || docData.cheque_details || null }))
+    };
+    const result = await runCloudWrite('Saving return and replacement sale', () => supabase.rpc('wholesale_post_exchange_v20', {
+      p_exchange_id: docData.exchange_id, p_request: request
+    }));
+    // Never clear a successful exchange just because a subsequent refresh failed.
+    await fetchSupabaseData();
+    return { ...result.invoice, customer: docData.customer, customer_name: docData.customer_name,
+      customer_receivable: result.customer_receivable,
+      items: (result.invoice.items || []).map(item => ({ ...item,
+        product: products.find(product => product.id === item.product_id),
+        discount_amount: Number(item.line_discount) || 0,
+        is_warranty_replacement: String(item.notes || '').toLowerCase().includes('warranty replacement') })) };
+  };
+
   // Post Sales Document (with support for Reservations and Warranty Replacements)
   const postSalesDocument = async (docData) => {
+    if ((docData.items || []).some(item => item.is_return)) return postExchange(docData);
     const isReservation = docData.doc_type === 'reserved_order' || docData.doc_type === 'sales_order';
     const isQuotation = docData.doc_type === 'quotation';
     if (!isValidUUID(docData.customer_id)) {
@@ -4337,6 +4383,7 @@ export function BusinessProvider({ children }) {
   // deltas. This preserves the document number and linked payment identities.
   const updateSalesDocument = async (documentId, updatedData = {}) => {
     const existingDoc = salesDocuments.find(document => String(document.id) === String(documentId));
+    if (isReturnProtected(existingDoc, salesDocuments)) throw new Error('Invoices linked to returns cannot be edited; the original sold quantities and prices must be retained.');
     if (!existingDoc) throw new Error('Sales document not found.');
     if (!isValidUUID(existingDoc.id)) throw new Error('This sales document has an invalid cloud identifier.');
     if (['cancelled', 'converted_to_sale', 'returned'].includes(existingDoc.status)) {
@@ -4794,6 +4841,7 @@ export function BusinessProvider({ children }) {
   const deleteSalesDocument = async (docId) => {
     const doc = salesDocuments.find(d => String(d.id) === String(docId));
     if (!doc) return;
+    if (isReturnProtected(doc, salesDocuments)) throw new Error('Documents linked to returns cannot be deleted. Their original prices and stock history must be retained.');
 
     const docNo = doc.doc_no;
     const docIdStr = String(docId);
@@ -4919,6 +4967,7 @@ export function BusinessProvider({ children }) {
   const deletePayment = async (paymentId) => {
     const payment = payments.find(p => p.id === paymentId);
     if (!payment) return;
+    if (String(payment.source_key || '').startsWith('exchange:')) throw new Error('This payment belongs to a completed exchange and cannot be deleted separately.');
 
     await reversePaymentBalance(payment, 'Reversing bank payment');
 
@@ -5027,7 +5076,7 @@ export function BusinessProvider({ children }) {
       supplierAdvances, setSupplierAdvances, recordSupplierAdvance,
       transitShipments, setTransitShipments, createTransitShipment, updateTransitShipment, deleteTransitShipment, addLandedCostExpense,
       purchases, setPurchases, receivePurchaseShipment, updatePurchaseDocument, deletePurchaseDocument,
-      salesDocuments, setSalesDocuments, postSalesDocument, updateSalesDocument, convertDocument, cancelReservation, deleteSalesDocument,
+      salesDocuments, setSalesDocuments, postSalesDocument, updateSalesDocument, convertDocument, cancelReservation, deleteSalesDocument, findReturnItems,
       cheques, setCheques, updateChequeStatus,
       payments, setPayments, recordDirectExpense, recordDirectIncome, deletePayment,
       resetAllData, resetTransactionsOnly, exportAllData, importAllData, syncLocalDataToCloud,

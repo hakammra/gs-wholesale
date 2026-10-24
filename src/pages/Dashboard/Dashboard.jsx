@@ -46,14 +46,15 @@ export default function Dashboard({ onNavigateTab }) {
   }, [rangePreset, customStart, customEnd]);
 
   const rangeSales = salesDocuments.filter(document =>
-    document.doc_type === 'sales_invoice' &&
+    ['sales_invoice', 'credit_note'].includes(document.doc_type) &&
     !['cancelled', 'returned'].includes(document.status) &&
     inDateRange(document.doc_date || document.created_at, selectedRange.start, selectedRange.end)
   );
   const productById = new Map(products.map(product => [String(product.id), product]));
   const profitRows = rangeSales.map(document => {
+    const direction = document.doc_type === 'credit_note' ? -1 : 1;
     const lines = (document.items || []).map(item => {
-      const qty = Number(item.base_qty || item.qty) || 0;
+      const qty = direction * (Number(item.base_qty || item.qty) || 0);
       const snapshotUnitCost = Number(item.unit_cost_snapshot) || 0;
       const currentProduct = productById.get(String(item.product_id));
       const currentUnitCost = Number(currentProduct?.weighted_cost_lkr || currentProduct?.cost_price || currentProduct?.cost) || 0;
@@ -136,7 +137,7 @@ export default function Dashboard({ onNavigateTab }) {
       </div>
 
       <div className="dashboard-metric-grid">
-        <div className="stat-card sales-summary-card"><p>SALES</p><strong>{formatCurrency(rangeRevenue)}</strong><small>{rangeSales.length} posted invoices · {selectedRange.label}</small><div className="sales-cash-summary"><span><b>{formatCurrency(salesCashReceived)}</b> cash + bank received</span><span><b>{formatCurrency(rangeReceivables)}</b> still receivable</span></div></div>
+        <div className="stat-card sales-summary-card"><p>NET SALES</p><strong>{formatCurrency(rangeRevenue)}</strong><small>{rangeSales.length} posted invoices and returns · {selectedRange.label}</small><div className="sales-cash-summary"><span><b>{formatCurrency(salesCashReceived)}</b> cash + bank received</span><span><b>{formatCurrency(rangeReceivables)}</b> still receivable</span></div></div>
         <div className="stat-card"><p>COST OF GOODS SOLD</p><strong style={{ color: '#ffca58' }}>{formatCurrency(rangeCostOfGoods)}</strong><small>Quantity × cost recorded at sale</small></div>
         <div className="stat-card"><p>GROSS PROFIT</p><strong style={{ color: rangeProfit >= 0 ? '#52e37e' : '#ff8e8e' }}>{formatCurrency(rangeProfit)}</strong><small>{rangeRevenue ? `${((rangeProfit / rangeRevenue) * 100).toFixed(1)}% margin · sale-time cost` : `No sales for ${selectedRange.label.toLowerCase()}`}</small></div>
         <div className="stat-card"><p>REALIZED CASH + BANK</p><strong style={{ color: cashIn - cashOut >= 0 ? '#52e37e' : '#ff8e8e' }}>{formatCurrency(cashIn - cashOut)}</strong><small>{formatCurrency(cashIn)} in · {formatCurrency(cashOut)} out</small></div>

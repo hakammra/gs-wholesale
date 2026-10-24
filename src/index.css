@@ -2942,3 +2942,18 @@ tr:hover td { background: #303030; }
   .purchase-details-actions button:last-child { grid-column: auto; }
 }
 
+.pos-return-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; }
+.pos-return-toolbar span { font-size: 12px; color: var(--muted); }
+.pos-return-picker { width: min(720px, 96vw); }
+.pos-return-picker .modal-body { overflow-y: auto; max-height: 65dvh; }
+.pos-return-picker input[type="search"] { width: 100%; }
+.pos-return-choice { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 10px; }
+.pos-return-choice small, .pos-return-card small { display: block; color: var(--muted); margin-top: 4px; }
+.pos-return-choice-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.pos-return-choice-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.pos-return-choice-controls input[type="number"] { width: 84px; }
+.pos-return-choice-controls .pos-return-damaged { flex-direction: row; align-items: center; align-self: center; }
+.pos-return-damaged input { width: auto; }
+.pos-return-card { border-color: #e6a45b; background: rgba(230, 164, 91, .07); }
+.pos-return-line-heading { display: flex; justify-content: space-between; gap: 8px; }
+@media (max-width: 600px) { .pos-return-choice-controls button { flex: 1; } .pos-return-choice-controls strong { flex-basis: 100%; } }
