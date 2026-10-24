@@ -1161,14 +1161,18 @@ export default function PurchaseDocumentsList({ onNavigateTab }) {
                       )}
                       <button
                         type="button"
-                        onClick={(e) => {
+                        onClick={async (e) => {
                           e.stopPropagation();
                           const confirmMsg = isDraft
                             ? `Are you sure you want to delete draft purchase document ${doc.doc_no || doc.grn_no}?`
                             : `Are you sure you want to delete purchase document ${doc.doc_no || doc.grn_no}? This will reverse the stock added by this document.`;
                           if (window.confirm(confirmMsg)) {
-                            deletePurchaseDocument(doc.id);
-                            if (selectedDoc?.id === doc.id) setSelectedDoc(null);
+                            try {
+                              await deletePurchaseDocument(doc.id);
+                              if (selectedDoc?.id === doc.id) setSelectedDoc(null);
+                            } catch (error) {
+                              notifyError(error.message || 'Could not delete the purchase document.');
+                            }
                           }
                         }}
                         className="secondary-button small-button"

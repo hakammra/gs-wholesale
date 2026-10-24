@@ -4,6 +4,7 @@ import { useNotification } from './NotificationContext';
 import { useAuth } from './AuthContext';
 import { firstCell } from '../lib/exportUtils';
 import { getTransitGroupLineId, isTransitGroupLine } from '../lib/transitLineUtils';
+import { loadArrivalShippingState } from '../lib/arrivalShipping';
 
 const BusinessContext = createContext();
 
@@ -2479,6 +2480,29 @@ export function BusinessProvider({ children }) {
     ), 0);
     const allocatedLandedLkr = Math.max(0, totalLandedLkr - goodsItemsLkr);
 
+    // Check surviving payment rows before changing inventory or creating a
+    // receipt. The shipment's old shipping total may belong to a deleted GRN.
+    if (!isDirect && !isDraft) {
+      const shippingState = await loadArrivalShippingState(supabase, shp?.id || receiptData.transit_shipment_id);
+      const goodsPaid = Number(shp?.goods_amount_paid_lkr) ||
+        (Number(shp?.foreign_items_subtotal) || 0) * (Number(shp?.exchange_rate_snapshot) || 1);
+      const expectedShipping = Math.max(0, totalLandedLkr - goodsPaid);
+      if (shippingState.amount > 0) {
+        if (Math.abs(expectedShipping - shippingState.amount) > 0.01) {
+          throw new Error('The recorded shipping payment changed. Reopen arrival to review the current payment and landed costs.');
+        }
+        receiptData = { ...receiptData, shipping_payment: null };
+      } else if (expectedShipping > 0.01 && Math.abs((Number(receiptData.shipping_payment?.amount) || 0) - expectedShipping) > 0.01) {
+        throw new Error('The previous shipping payment is no longer recorded. Reopen arrival and select the payment method for the new shipping amount.');
+      } else if (expectedShipping <= 0.01) {
+        receiptData = { ...receiptData, shipping_payment: null };
+      }
+      if (shippingState.orphanArrivalCosts.length && !receiptData.shipping_payment) {
+        await runCloudWrite('Removing stale arrival shipping costs', () => supabase.from('landed_costs')
+          .delete().in('id', shippingState.orphanArrivalCosts.map(expense => expense.id)));
+      }
+    }
+
     const supId = receiptData.supplier_id || shp?.supplier_id;
     const supplier = suppliers.find(s => s.id === supId);
     const supplierName = supplier?.name || receiptData.supplier_name || 'Local / Overseas Supplier';
@@ -3290,6 +3314,24 @@ export function BusinessProvider({ children }) {
     const refNo = pur.doc_no || pur.grn_no;
     if (refNo) {
       await runCloudWrite('Deleting referenced purchase payments', () => supabase.from('payments').delete().or(`reference.eq.${refNo},payment_no.eq.PAY-${refNo},payment_no.eq.PAY-PUR-${refNo}`));
+    }
+    if (restoreToTransit) {
+      const remainingShipping = await loadArrivalShippingState(supabase, sourceTransit.id);
+      if (remainingShipping.orphanArrivalCosts.length) {
+        await runCloudWrite('Removing deleted purchase shipping costs', () => supabase.from('landed_costs')
+          .delete().in('id', remainingShipping.orphanArrivalCosts.map(expense => expense.id)));
+      }
+      const goodsPaid = Number(sourceTransit.goods_amount_paid_lkr) ||
+        (Number(sourceTransit.foreign_items_subtotal) || 0) * (Number(sourceTransit.exchange_rate_snapshot) || 1);
+      const restoredCosts = {
+        total_landed_expenses_lkr: remainingShipping.amount,
+        total_estimated_cost_lkr: goodsPaid + remainingShipping.amount
+      };
+      await runCloudWrite('Clearing deleted arrival shipping totals', () => supabase.from('transit_shipments')
+        .update({ ...restoredCosts, updated_at: new Date().toISOString() }).eq('id', sourceTransit.id));
+      setTransitShipments(prev => prev.map(shipment => shipment.id === sourceTransit.id ? {
+        ...shipment, ...restoredCosts, landed_expenses: remainingShipping.backedExpenses
+      } : shipment));
     }
     await runCloudWrite('Deleting purchase receipt', () => supabase.from('purchase_receipts').delete().eq('id', purchaseId));
     if (pur.transit_shipment_id) {

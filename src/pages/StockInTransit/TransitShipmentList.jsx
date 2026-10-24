@@ -3,6 +3,8 @@ import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import DocumentProductTree from '../../components/common/DocumentProductTree';
+import { supabase } from '../../lib/supabaseClient';
+import { getArrivalShippingState, loadArrivalShippingState } from '../../lib/arrivalShipping';
 
 export default function TransitShipmentList({ onNavigateTab }) {
   const {
@@ -59,6 +61,8 @@ export default function TransitShipmentList({ onNavigateTab }) {
   const [isReceiving, setIsReceiving] = useState(false);
   const [arrivalShippingPaymentMethod, setArrivalShippingPaymentMethod] = useState('cash');
   const [arrivalShippingAlreadyRecorded, setArrivalShippingAlreadyRecorded] = useState(false);
+  const [arrivalRecordedShipping, setArrivalRecordedShipping] = useState(0);
+  const [isLoadingArrival, setIsLoadingArrival] = useState(false);
   const [arrivalShippingCheque, setArrivalShippingCheque] = useState({
     cheque_no: '',
     cheque_date: new Date().toISOString().slice(0, 10),
@@ -122,8 +126,7 @@ export default function TransitShipmentList({ onNavigateTab }) {
   const getShipmentCosts = (shipment) => {
     const goods = Number(shipment?.goods_amount_paid_lkr) || ((Number(shipment?.foreign_items_subtotal) || 0) * (Number(shipment?.exchange_rate_snapshot) || 1));
     const estimate = Math.max(0, Number(shipment?.estimated_landed_expenses_lkr) || ((Number(shipment?.total_estimated_cost_lkr) || 0) - goods));
-    const actual = Math.max(0, Number(shipment?.total_landed_expenses_lkr) ||
-      (shipment?.landed_expenses || []).reduce((sum, expense) => sum + (Number(expense.lkr_amount ?? expense.amount_lkr) || 0), 0));
+    const actual = shipment?.id ? getArrivalShippingState(shipment, payments).amount : 0;
     return { goods, estimate, actual, final: goods + actual, basis: goods + (actual > 0 ? actual : estimate) };
   };
 
@@ -552,42 +555,53 @@ export default function TransitShipmentList({ onNavigateTab }) {
   };
 
   // Open Receive & Convert Modal
-  const handleOpenReceiveModal = (shipment) => {
-    const shipmentCosts = getShipmentCosts(shipment);
-    setShipmentToReceive(shipment);
-    setArrivalDate(new Date().toISOString().slice(0, 10));
-    setArrivalNotes(`Arrived from ${shipment.shipping_line_carrier} on ${new Date().toISOString().slice(0, 10)}`);
-    setReceivingItems((shipment.items || []).map(it => {
-      const shippedQty = Number(it.shipped_qty || it.qty) || 1;
-      const isGroup = it.line_type === 'group' || Boolean(it.transit_group_id);
-      const product = products.find(candidate => candidate.id === it.product_id);
-      const group = transitGroups.find(candidate => candidate.id === it.transit_group_id);
-      return {
-        row_id: `${it.id}-${Date.now()}-${Math.random()}`,
-        transit_shipment_item_id: it.id,
-        source_line_type: isGroup ? 'group' : 'known_product',
-        source_product_id: isGroup ? null : it.product_id,
-        transit_group_id: isGroup ? it.transit_group_id : null,
-        source_label: isGroup ? (group?.name || 'Unconfirmed group') : (product?.name || 'Known product'),
-        expected_qty: shippedQty,
-        product_id: isGroup ? '' : it.product_id,
-        shipped_qty: shippedQty,
-        received_sellable_qty: shippedQty,
-        damaged_qty: 0,
-        missing_qty: 0,
-        final_landed_unit_cost_lkr: Number(it.final_landed_unit_cost_lkr) || 0
-      };
-    }));
-    setArrivalShippingPaymentMethod('cash');
-    setArrivalShippingAlreadyRecorded(
-      shipmentCosts.actual > 0 || (shipment.landed_expenses || []).some(expense => Number(expense.amount_lkr) > 0)
-    );
-    setArrivalShippingCheque({
-      cheque_no: '',
-      cheque_date: new Date().toISOString().slice(0, 10),
-      bank_name: ''
-    });
-    setIsReceiveModalOpen(true);
+  const handleOpenReceiveModal = async (shipment) => {
+    if (isLoadingArrival) return;
+    setIsLoadingArrival(true);
+    try {
+      const shippingState = await loadArrivalShippingState(supabase, shipment.id);
+      setShipmentToReceive({
+        ...shipment,
+        landed_expenses: shippingState.backedExpenses,
+        total_landed_expenses_lkr: shippingState.amount
+      });
+      setArrivalDate(new Date().toISOString().slice(0, 10));
+      setArrivalNotes(`Arrived from ${shipment.shipping_line_carrier} on ${new Date().toISOString().slice(0, 10)}`);
+      setReceivingItems((shipment.items || []).map(it => {
+        const shippedQty = Number(it.shipped_qty || it.qty) || 1;
+        const isGroup = it.line_type === 'group' || Boolean(it.transit_group_id);
+        const product = products.find(candidate => candidate.id === it.product_id);
+        const group = transitGroups.find(candidate => candidate.id === it.transit_group_id);
+        return {
+          row_id: `${it.id}-${Date.now()}-${Math.random()}`,
+          transit_shipment_item_id: it.id,
+          source_line_type: isGroup ? 'group' : 'known_product',
+          source_product_id: isGroup ? null : it.product_id,
+          transit_group_id: isGroup ? it.transit_group_id : null,
+          source_label: isGroup ? (group?.name || 'Unconfirmed group') : (product?.name || 'Known product'),
+          expected_qty: shippedQty,
+          product_id: isGroup ? '' : it.product_id,
+          shipped_qty: shippedQty,
+          received_sellable_qty: shippedQty,
+          damaged_qty: 0,
+          missing_qty: 0,
+          final_landed_unit_cost_lkr: Number(it.final_landed_unit_cost_lkr) || 0
+        };
+      }));
+      setArrivalShippingPaymentMethod('cash');
+      setArrivalShippingAlreadyRecorded(shippingState.amount > 0);
+      setArrivalRecordedShipping(shippingState.amount);
+      setArrivalShippingCheque({
+        cheque_no: '',
+        cheque_date: new Date().toISOString().slice(0, 10),
+        bank_name: ''
+      });
+      setIsReceiveModalOpen(true);
+    } catch (error) {
+      notifyError(`Could not check the shipment's shipping payments: ${error.message}`);
+    } finally {
+      setIsLoadingArrival(false);
+    }
   };
 
   const addArrivalSplit = (sourceRow) => {
@@ -674,8 +688,8 @@ export default function TransitShipmentList({ onNavigateTab }) {
       return;
     }
 
-    if (arrivalShippingAlreadyRecorded && Math.abs(arrivalShippingTotal - getShipmentCosts(shipmentToReceive).actual) > 0.01) {
-      notifyWarning(`Shipping of ${formatCurrency(getShipmentCosts(shipmentToReceive).actual)} is already recorded. The final item value must total ${formatCurrency(arrivalGoodsPaid + getShipmentCosts(shipmentToReceive).actual)}. Enter the landed unit costs including that shipping.`);
+    if (arrivalShippingAlreadyRecorded && Math.abs(arrivalShippingTotal - arrivalRecordedShipping) > 0.01) {
+      notifyWarning(`Shipping payment of ${formatCurrency(arrivalRecordedShipping)} is still recorded. The final item value must total ${formatCurrency(arrivalGoodsPaid + arrivalRecordedShipping)}. Enter the landed unit costs including that shipping.`);
       return;
     }
 
@@ -722,7 +736,8 @@ export default function TransitShipmentList({ onNavigateTab }) {
       notifySuccess(`Shipment ${shipmentToReceive.shipment_no} marked as ARRIVED and converted to Purchase Document ${purDoc?.doc_no || ''}! Stock quantities added to inventory.`);
       setIsReceiveModalOpen(false);
       setShipmentToReceive(null);
-    } catch {
+    } catch (error) {
+      notifyError(error.message || 'Could not mark the shipment as arrived.');
       // Keep the modal open so the operation can be safely retried.
     } finally {
       setIsReceiving(false);
@@ -1563,6 +1578,7 @@ export default function TransitShipmentList({ onNavigateTab }) {
                           </button>
                           <button
                             type="button"
+                            disabled={isLoadingArrival}
                             onClick={(e) => { e.stopPropagation(); handleOpenReceiveModal(shp); }}
                             className="primary-button small-button"
                             style={{ background: '#52e37e', color: '#000', fontWeight: 700, padding: '5px 12px', fontSize: 12 }}
@@ -1635,6 +1651,7 @@ export default function TransitShipmentList({ onNavigateTab }) {
                 <button
                   type="button"
                   onClick={() => handleOpenReceiveModal(selectedTransit)}
+                  disabled={isLoadingArrival}
                   className="primary-button small-button"
                   style={{ background: '#52e37e', color: '#000', fontWeight: 700 }}
                 >
