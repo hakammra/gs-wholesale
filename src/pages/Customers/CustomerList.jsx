@@ -37,6 +37,8 @@ export default function CustomerList({ onNavigateTab }) {
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useWorkspaceState('customers:isCustomerModalOpen', false);
   const [isSettlementModalOpen, setIsSettlementModalOpen] = useWorkspaceState('customers:isSettlementModalOpen', false);
   const [isSavingSettlement, setIsSavingSettlement] = useState(false);
+  const [isSavingCustomer, setIsSavingCustomer] = useState(false);
+  const savingCustomerRef = useRef(false);
   const [settlementReceipt, setSettlementReceipt] = useState(null);
   const [isSharingReceipt, setIsSharingReceipt] = useState(false);
   const [customerModalMode, setCustomerModalMode] = useWorkspaceState('customers:customerModalMode', 'create'); // 'create' | 'edit'
@@ -246,6 +248,9 @@ export default function CustomerList({ onNavigateTab }) {
 
   const handleSaveCustomer = async (e) => {
     e.preventDefault();
+    if (savingCustomerRef.current) return;
+    savingCustomerRef.current = true;
+    setIsSavingCustomer(true);
     try {
       const saved = await saveCustomer(customerForm);
       if (saved?.id) {
@@ -254,6 +259,9 @@ export default function CustomerList({ onNavigateTab }) {
       setIsCustomerModalOpen(false);
     } catch (err) {
       notifyError('Failed to save customer: ' + err.message);
+    } finally {
+      savingCustomerRef.current = false;
+      setIsSavingCustomer(false);
     }
   };
 
@@ -989,8 +997,8 @@ export default function CustomerList({ onNavigateTab }) {
                 <button type="button" onClick={() => setIsCustomerModalOpen(false)} className="secondary-button">
                   Cancel
                 </button>
-                <button type="submit" className="primary-button" style={{ fontWeight: 800 }}>
-                  {customerModalMode === 'edit' ? 'Save Changes' : 'Create Customer'}
+                <button type="submit" disabled={isSavingCustomer} className="primary-button" style={{ fontWeight: 800 }}>
+                  {isSavingCustomer ? 'Saving…' : customerModalMode === 'edit' ? 'Save Changes' : 'Create Customer'}
                 </button>
               </div>
             </form>

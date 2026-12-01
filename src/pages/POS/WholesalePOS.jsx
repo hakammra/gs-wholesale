@@ -71,6 +71,8 @@ export default function WholesalePOS() {
   const [isMarginOverrideOpen, setIsMarginOverrideOpen] = useState(false);
   const [pendingLowMarginItems, setPendingLowMarginItems] = useState([]);
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useWorkspaceState('pos:isAddCustomerOpen', false);
+  const [isSavingCustomer, setIsSavingCustomer] = useState(false);
+  const savingCustomerRef = useRef(false);
   const [isReservationsModalOpen, setIsReservationsModalOpen] = useWorkspaceState('pos:isReservationsModalOpen', false);
   const [isCreateReservationOpen, setIsCreateReservationOpen] = useWorkspaceState('pos:isCreateReservationOpen', false);
   const [reservationForm, setReservationForm] = useWorkspaceState('pos:reservationForm', {
@@ -608,12 +610,20 @@ export default function WholesalePOS() {
 
   const handleCreateCustomerSubmit = async (e) => {
     e.preventDefault();
-    const created = await saveCustomer(newCustomerForm);
-    if (created) {
-      handleUpdateCurrentTab(t => ({ ...t, customer: created }));
+    if (savingCustomerRef.current) return;
+    savingCustomerRef.current = true;
+    setIsSavingCustomer(true);
+    try {
+      const created = await saveCustomer(newCustomerForm);
+      if (created) handleUpdateCurrentTab(t => ({ ...t, customer: created }));
+      setIsAddCustomerOpen(false);
+      setNewCustomerForm({ business_name: '', contact_person: '', phone: '', price_tier: 'Dealer', credit_limit: 500000, credit_days: 30 });
+    } catch (error) {
+      notifyError('Failed to save customer: ' + error.message);
+    } finally {
+      savingCustomerRef.current = false;
+      setIsSavingCustomer(false);
     }
-    setIsAddCustomerOpen(false);
-    setNewCustomerForm({ business_name: '', contact_person: '', phone: '', price_tier: 'Dealer', credit_limit: 500000, credit_days: 30 });
   };
 
   return (
@@ -1240,8 +1250,8 @@ export default function WholesalePOS() {
                 <button type="button" onClick={() => setIsAddCustomerOpen(false)} className="secondary-button">
                   Cancel
                 </button>
-                <button type="submit" className="primary-button">
-                  Create Customer
+                <button type="submit" disabled={isSavingCustomer} className="primary-button">
+                  {isSavingCustomer ? 'Saving…' : 'Create Customer'}
                 </button>
               </div>
             </form>

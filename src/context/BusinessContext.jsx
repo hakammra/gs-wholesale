@@ -6,6 +6,7 @@ import { firstCell } from '../lib/exportUtils';
 import { getTransitGroupLineId, isTransitGroupLine } from '../lib/transitLineUtils';
 import { loadArrivalShippingState } from '../lib/arrivalShipping';
 import { isReturnProtected } from '../lib/posReturns';
+import { persistCustomer } from '../lib/customerPersistence';
 
 const BusinessContext = createContext();
 
@@ -1162,53 +1163,14 @@ export function BusinessProvider({ children }) {
   // Customer CRUD
   const saveCustomer = async (customerData) => {
     const targetId = customerData.id || generateUUID();
-    if (customerData.id) {
-      setCustomers(prev => prev.map(c => c.id === customerData.id ? { ...c, ...customerData, updated_at: new Date().toISOString() } : c));
-      await runCloudWrite('Updating customer', () => supabase.from('customers').update({
-        business_name: customerData.business_name,
-        contact_person: customerData.contact_person,
-        phone: customerData.phone,
-        whatsapp: customerData.whatsapp,
-        email: customerData.email,
-        billing_address: customerData.billing_address,
-        price_tier: customerData.price_tier,
-        credit_allowed: customerData.credit_allowed,
-        credit_limit: customerData.credit_limit,
-        credit_days: customerData.credit_days,
-        updated_at: new Date().toISOString()
-      }).eq('id', customerData.id));
-      notifySuccess('Customer profile updated');
-      return { ...customerData, id: customerData.id };
-    } else {
-      const newCust = {
-        ...customerData,
-        id: targetId,
-        customer_code: customerData.customer_code || `CUST-${(customers.length + 1).toString().padStart(3, '0')}`,
-        current_receivable: 0,
-        unallocated_credit: 0,
-        is_active: true,
-        created_at: new Date().toISOString()
-      };
-      setCustomers(prev => [newCust, ...prev]);
-
-      await runCloudWrite('Creating customer', () => supabase.from('customers').upsert({
-        id: newCust.id,
-        customer_code: newCust.customer_code,
-        business_name: newCust.business_name,
-        contact_person: newCust.contact_person,
-        phone: newCust.phone,
-        whatsapp: newCust.whatsapp,
-        email: newCust.email,
-        billing_address: newCust.billing_address,
-        price_tier: newCust.price_tier,
-        credit_allowed: newCust.credit_allowed,
-        credit_limit: newCust.credit_limit,
-        credit_days: newCust.credit_days,
-        is_active: true
-      }));
-      notifySuccess('New customer created');
-      return newCust;
-    }
+    const saved = await runCloudWrite(customerData.id ? 'Updating customer' : 'Creating customer', async () => ({
+      data: await persistCustomer(supabase, customerData, targetId)
+    }));
+    setCustomers(prev => customerData.id
+      ? prev.map(customer => customer.id === saved.id ? { ...customer, ...saved } : customer)
+      : [saved, ...prev.filter(customer => customer.id !== saved.id)]);
+    notifySuccess(customerData.id ? 'Customer profile updated' : 'New customer created');
+    return saved;
   };
 
   const deleteCustomer = async (customerId) => {
@@ -3470,7 +3432,7 @@ export function BusinessProvider({ children }) {
         const cId = isValidUUID(c.id) ? c.id : generateUUID();
         await supabase.from('customers').upsert({
           id: cId,
-          customer_code: c.customer_code || `CUST-${(c.business_name || 'C').slice(0, 3).toUpperCase()}`,
+          customer_code: c.customer_code || null,
           business_name: c.business_name || 'Customer',
           phone: c.phone || null,
           billing_address: c.billing_address || null,
