@@ -5,7 +5,7 @@ import { useAuth } from './AuthContext';
 import { firstCell } from '../lib/exportUtils';
 import { getTransitGroupLineId, isTransitGroupLine } from '../lib/transitLineUtils';
 import { loadArrivalShippingState } from '../lib/arrivalShipping';
-import { isReturnProtected } from '../lib/posReturns';
+import { isExchangeSale, isReturnProtected } from '../lib/posReturns';
 import { persistCustomer } from '../lib/customerPersistence';
 
 const BusinessContext = createContext();
@@ -4803,6 +4803,33 @@ export function BusinessProvider({ children }) {
   const deleteSalesDocument = async (docId) => {
     const doc = salesDocuments.find(d => String(d.id) === String(docId));
     if (!doc) return;
+    if (isExchangeSale(doc)) {
+      const result = await runCloudWrite('Deleting exchange sale and credit notes', async () => {
+        const response = await supabase.rpc('wholesale_delete_exchange_v22', { p_invoice_id: doc.id });
+        if (response.error?.code === 'PGRST202') throw new Error('Run database migration 022_delete_exchange_with_credit_notes.sql in Wholesale Supabase before deleting an exchange.');
+        return response;
+      });
+      const removedIds = new Set(result.deleted_document_ids || [doc.id]);
+      const applyDeletion = () => {
+        setSalesDocuments(prev => prev.filter(document => !removedIds.has(document.id)));
+        setPayments(prev => prev.filter(payment => !removedIds.has(payment.sales_doc_id)));
+        setCheques(prev => prev.filter(cheque => !removedIds.has(cheque.sales_document_id || cheque.sales_doc_id)));
+        setStockMovements(prev => prev.filter(movement => !removedIds.has(movement.reference_doc_id) && movement.doc_no !== doc.doc_no));
+        setStockBalances(prev => ({ ...prev, ...Object.fromEntries((result.stock_balances || []).map(balance => [balance.product_id, balance])) }));
+        setProducts(prev => prev.map(product => {
+          const updated = (result.products || []).find(entry => entry.id === product.id);
+          return updated ? { ...product, weighted_cost_lkr: Number(updated.weighted_cost_lkr), cost_price: Number(updated.weighted_cost_lkr), cost: Number(updated.weighted_cost_lkr) } : product;
+        }));
+        setCustomers(prev => prev.map(customer => customer.id === result.customer_id ? { ...customer, current_receivable: Number(result.customer_receivable) } : customer));
+      };
+      applyDeletion();
+      // Do not let a refresh begun before deletion reintroduce the old records.
+      if (fetchInFlightRef.current) await fetchInFlightRef.current;
+      if (!await fetchSupabaseData()) applyDeletion();
+      notifySuccess(`Sale ${doc.doc_no} and ${result.credit_notes_deleted} linked credit note(s) deleted. Stock, cashflow and customer balance reversed.`);
+      return result;
+    }
+    if (doc.doc_type === 'credit_note') throw new Error('Credit notes cannot be deleted separately. Delete their related exchange sale, or manage Retail-linked returns from Retail POS.');
     if (isReturnProtected(doc, salesDocuments)) throw new Error('Documents linked to returns cannot be deleted. Their original prices and stock history must be retained.');
 
     const docNo = doc.doc_no;

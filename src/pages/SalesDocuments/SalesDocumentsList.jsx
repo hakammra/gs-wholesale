@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { createInvoicePDFFile, generateInvoicePDF, printInvoiceDocument } from '../../lib/pdfGenerator';
 import { buildWhatsAppInvoiceMessage, buildWhatsAppReservationMessage, exportToExcel, shareWhatsAppContent } from '../../lib/exportUtils';
-import { isReturnProtected } from '../../lib/posReturns';
+import { canDeleteSalesDocument, isExchangeSale, isReturnProtected } from '../../lib/posReturns';
 
 export default function SalesDocumentsList() {
   const {
@@ -23,6 +23,8 @@ export default function SalesDocumentsList() {
   const [addProductId, setAddProductId] = useWorkspaceState('sales:addProductId', '');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isSharingInvoice, setIsSharingInvoice] = useState(false);
+  const [isDeletingDocument, setIsDeletingDocument] = useState(false);
+  const deletingRef = useRef(false);
 
   const reservedDocsCount = salesDocuments.filter(d =>
     (d.doc_type === 'reserved_order' || d.doc_type === 'sales_order') &&
@@ -51,6 +53,9 @@ export default function SalesDocumentsList() {
   });
 
   const selectedDoc = salesDocuments.find(d => d.id === selectedDocId) || filteredDocs[0];
+  const selectedCreditNoteSale = selectedDoc?.doc_type === 'credit_note' && selectedDoc.wholesale_exchange_id
+    ? salesDocuments.find(document => document.doc_type === 'sales_invoice' && document.wholesale_exchange_id === selectedDoc.wholesale_exchange_id)
+    : null;
   const selectedCustomer = selectedDoc
     ? customers.find(c => String(c.id) === String(selectedDoc.customer_id)) || selectedDoc.customer
     : null;
@@ -305,20 +310,33 @@ export default function SalesDocumentsList() {
                 </button>
               )}
 
-              {!isReturnProtected(selectedDoc, salesDocuments) && <button
+              {canDeleteSalesDocument(selectedDoc, salesDocuments) && <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`Are you sure you want to delete ${selectedDoc.doc_type?.replace('_', ' ')} "${selectedDoc.doc_no}"? This will reverse any stock and account balance impact.`)) {
-                    deleteSalesDocument(selectedDoc.id);
+                disabled={isDeletingDocument}
+                onClick={async () => {
+                  if (deletingRef.current) return;
+                  const message = isExchangeSale(selectedDoc)
+                    ? `Delete sale "${selectedDoc.doc_no}" AND all its automatically created credit notes? This reverses the replacement sale and returns, removes linked payments/cheques and readjusts stock and customer balance. The original customer invoices will be kept.`
+                    : `Are you sure you want to delete ${selectedDoc.doc_type?.replace('_', ' ')} "${selectedDoc.doc_no}"? This will reverse any stock and account balance impact.`;
+                  if (!window.confirm(message)) return;
+                  deletingRef.current = true;
+                  setIsDeletingDocument(true);
+                  try {
+                    await deleteSalesDocument(selectedDoc.id);
                     setSelectedDocId(null);
+                  } catch (error) {
+                    notifyError(error.message || 'Could not delete this document.');
+                  } finally {
+                    deletingRef.current = false;
+                    setIsDeletingDocument(false);
                   }
                 }}
                 className="toolbar-button"
                 style={{ color: '#ff8e8e', borderColor: 'rgba(255, 142, 142, 0.4)' }}
-                title="Delete Document"
+                title={isExchangeSale(selectedDoc) ? 'Delete sale and its linked credit notes together' : 'Delete Document'}
               >
                 <span className="icon">🗑</span>
-                <span>Delete Doc</span>
+                <span>{isDeletingDocument ? 'Deleting…' : isExchangeSale(selectedDoc) ? 'Delete Sale & Credit Notes' : 'Delete Doc'}</span>
               </button>}
             </>
           )}
@@ -471,6 +489,9 @@ export default function SalesDocumentsList() {
 
         {/* Selected Document Line Items */}
         <div className="item-table">
+          {selectedCreditNoteSale && <div className="pos-return-toolbar"><span>This credit note is removed together with its exchange sale.</span>
+            <button type="button" className="secondary-button small-button" onClick={() => setSelectedDocId(selectedCreditNoteSale.id)}>Open {selectedCreditNoteSale.doc_no}</button>
+          </div>}
           {selectedDoc?.exchange_return_total > 0 && <div className="pos-return-toolbar"><span>
             New items: {formatCurrency(selectedDoc.grand_total)} · Return credit: {formatCurrency(selectedDoc.exchange_return_total)} · Net bill: {formatCurrency(Number(selectedDoc.grand_total) - Number(selectedDoc.exchange_return_total))}. Original invoices and return credits are retained for reporting.
           </span></div>}

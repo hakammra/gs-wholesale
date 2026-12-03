@@ -38,3 +38,11 @@ export function isReturnProtected(document, documents = []) {
   return Boolean(document?.wholesale_exchange_id || documents.some(entry =>
     entry.doc_type === 'credit_note' && entry.status !== 'cancelled' && entry.original_invoice_id === document?.id));
 }
+
+export function isExchangeSale(document) {
+  return document?.doc_type === 'sales_invoice' && Boolean(document.wholesale_exchange_id);
+}
+
+export function canDeleteSalesDocument(document, documents = []) {
+  return Boolean(document) && document.doc_type !== 'credit_note' && (isExchangeSale(document) || !isReturnProtected(document, documents));
+}

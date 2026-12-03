@@ -6,6 +6,8 @@ Run `supabase/sql/020_wholesale_pos_exchanges.sql` in the **Wholesale** Supabase
 
 No Edge Function deployment, new credentials, or extra settings are required. Existing email + staff PIN permissions apply: only administrators can post exchanges; viewer accounts remain read-only.
 
+To enable coordinated deletion of exchange sales, also run `supabase/sql/022_delete_exchange_with_credit_notes.sql` after migration 020. This works with previously created exchanges; there is no need to recreate them. It is safe to rerun.
+
 ## Use
 
 1. Select the wholesale customer in POS, then click **Return items**.
@@ -22,7 +24,9 @@ Return stock is not changed until checkout. Sellable returns add back the origin
 - New sales keep their full value in reports; linked credit notes subtract the returned sales and original cost. The dashboard includes both. Only additional payments enter cashflow; applying a return credit is not another cash receipt or refund.
 - PDFs/WhatsApp show the negative returned lines and the net exchange total. Sales-document detail shows new-item value, return credit and net bill. The invoice's recorded paid amount includes applied return credit, so its remaining balance stays correct.
 - Existing debt on an original unpaid invoice remains owed. Its return credit is consumed by the replacement bill, not also used to cancel the old debt.
-- Original invoices that have returns, their credit notes, and completed exchange invoices are protected against item editing/deletion. Subsequent payments can still be settled. This prevents historical returns from being detached or stock being reversed twice.
+- Documents linked to returns remain protected against item editing. Subsequent payments can still be settled. To remove an exchange, select its new sales invoice and choose **Delete Sale & Credit Notes**. This atomically deletes that sale, all its automatically created credit notes, linked payments/cheques and stock movements. It reverses replacement stock, returned sellable/damaged stock, inventory value/WAC and the remaining customer due. Original source invoices and their payments are kept; their items become returnable again.
+- Credit notes cannot be deleted independently. Their preview links to the owning exchange sale. Original source invoices stay protected while they still have returns. A newer exchange returning the replacement must be removed first. Later settlements/allocations or insufficient available returned stock block deletion without partially changing anything.
+- A deletion audit and idempotency tombstone are retained. Retrying deletion does not reverse stock twice, and retrying the deleted exchange's original posting request cannot recreate it.
 - Bulk reset is blocked when completed Wholesale exchanges exist, before any caches or balances are cleared. Exchange-linked cashflow payments cannot be deleted separately.
 - Pure cash refunds and reservations containing return lines are deliberately not supported.
 
@@ -31,3 +35,5 @@ Return stock is not changed until checkout. Sellable returns add back the origin
 - `node scripts/check-pos-returns.mjs`: negative/zero/positive totals, discounts, warranty isolation, document display and sale-time profit reporting.
 - `node scripts/check-pos-exchange-sql.mjs`: isolated PostgreSQL runtime, no live database. Tests migration reruns, customer/item search, source discounts, mixed sellable/damaged returns, historical WAC, cash/cheque/credit, zero exchanges, rollback, retries, over-returns and history/access guards. See its header for the optional test dependency.
 - `node scripts/check-pos-returns-browser.mjs`: real POS components with fake business data at desktop and 390px mobile, including keyboard protection and difference-only checkout. Uses the same optional Playwright environment variables as `check-workspace-browser.mjs`.
+- `node scripts/check-exchange-deletion-sql.mjs`: isolated PostgreSQL deletion checks for mixed return conditions, source preservation, stock/WAC (including later purchases), cash/cheque/credit reversal, restored return eligibility, dependency/settlement guards, rollback, retries and stale-post prevention.
+- `node scripts/check-exchange-deletion-browser.mjs`: desktop/mobile confirmation, credit-note-to-sale navigation, safe error handling and paired removal from the document list using fake data.

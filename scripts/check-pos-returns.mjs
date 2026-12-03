@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { exchangeCartTotals, exchangeDisplayDocument, isReturnProtected, makeReturnCartLine, outgoingSubtotal } from '../src/lib/posReturns.js';
+import { canDeleteSalesDocument, exchangeCartTotals, exchangeDisplayDocument, isReturnProtected, makeReturnCartLine, outgoingSubtotal } from '../src/lib/posReturns.js';
 import { salesProfitData } from '../src/lib/reportData.js';
 
 const original = { id: 'item1', invoice_id: 'invoice1', doc_no: 'INV-001', product_id: 'p1',
@@ -30,6 +30,10 @@ assert.equal(isReturnProtected(invoice), true);
 const credit = { doc_type: 'credit_note', original_invoice_id: 'invoice1', status: 'completed', doc_date: '2026-10-24',
   grand_total: -8000, items: [{ product_id: 'p1', qty: 2, unit_price: 4000, line_total: 8000, unit_cost_snapshot: 3300 }] };
 assert.equal(isReturnProtected({ id: 'invoice1' }, [credit]), true);
+assert.equal(canDeleteSalesDocument(invoice, [credit]), true, 'The exchange sale can be deleted through the coordinated RPC');
+assert.equal(canDeleteSalesDocument({ id: 'invoice1' }, [credit]), false, 'Original sources stay protected');
+assert.equal(canDeleteSalesDocument(credit), false, 'Credit notes cannot be independently deleted');
+assert.equal(canDeleteSalesDocument({ id: 'normal', doc_type: 'sales_invoice' }), true);
 const profit = salesProfitData([invoice, credit], [], { start: '2026-10-24', end: '2026-10-24' });
 assert.equal(profit.revenue, 2000);
 assert.equal(profit.cost, 400);
