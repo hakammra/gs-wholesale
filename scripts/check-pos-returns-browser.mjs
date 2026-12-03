@@ -13,7 +13,7 @@ const built = await build({ entryPoints: [fixture], bundle: true, write: false, 
 const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + await readFile('src/index.css', 'utf8') + '</style><div id="root"></div><script>' + built.outputFiles[0].text + '</script>';
 const browser = await chromium.launch({ headless: true, executablePath: process.env.GS_TEST_BROWSER_EXECUTABLE || undefined });
 try {
-  for (const width of [1280, 390]) {
+  for (const [width, flow] of [[1280, 'cash'], [390, 'cash'], [1280, 'offset'], [390, 'offset']]) {
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -21,6 +21,8 @@ try {
     await page.goto('http://localhost/');
     await page.getByRole('button', { name: '↩ Return items', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '↩ Return items', exact: true }).isDisabled(), true);
+    const offset = page.getByRole('button', { name: 'Offset', exact: true });
+    assert.equal(await offset.isDisabled(), true, 'Offset is greyed out for an empty/zero bill');
     await page.locator('.pos-customer-combobox input').fill('Customer One');
     await page.getByRole('option').filter({ hasText: 'Customer One' }).click();
     await page.getByRole('button', { name: '↩ Return items', exact: true }).click();
@@ -43,19 +45,31 @@ try {
     assert.equal(await cash.isDisabled(), true, 'Negative bill blocks checkout');
     await page.keyboard.press('F12');
     assert.equal(await page.evaluate(() => window.posPosts.length), 0, 'Shortcut must also block negative total');
-    await page.getByPlaceholder("Search product name, code, barcode (Press '/')...").fill('Replacement');
-    await page.locator('.product-tile').filter({ hasText: 'Replacement SSD' }).getByTitle('Add to Bill', { exact: true }).click();
-    assert.equal(await cash.isDisabled(), false);
-    await cash.click();
+    assert.equal(await offset.isDisabled(), false, 'Offset is enabled for a negative return bill');
+    if (flow === 'cash') {
+      await page.getByPlaceholder("Search product name, code, barcode (Press '/')...").fill('Replacement');
+      await page.locator('.product-tile').filter({ hasText: 'Replacement SSD' }).getByTitle('Add to Bill', { exact: true }).click();
+      assert.equal(await cash.isDisabled(), false);
+      assert.equal(await offset.isDisabled(), true, 'Offset is disabled for positive totals');
+      const price = page.locator('.pos-cart-card:not(.pos-return-card) input[type="number"]').nth(1);
+      await price.fill('8000');
+      assert.equal(await offset.isDisabled(), true, 'Offset is disabled at exactly zero');
+      await price.fill('10000');
+      await cash.click();
+    } else {
+      await offset.click();
+      await page.getByText('Offset Saved', { exact: false }).waitFor();
+    }
     await page.waitForFunction(() => window.posPosts.length === 1);
     const payload = await page.evaluate(() => window.posPosts[0]);
     assert.equal(payload.items.filter(item => item.is_return).length, 2);
     assert.deepEqual(payload.items.filter(item => item.is_return).map(item => item.qty), [-2, -1]);
     assert.deepEqual(payload.items.filter(item => item.is_return).map(item => item.return_damaged), [false, true]);
-    assert.equal(payload.payment_lines[0].amount, 2000);
+    if (flow === 'cash') assert.equal(payload.payment_lines[0].amount, 2000);
+    else { assert.equal(payload.return_mode, 'offset'); assert.deepEqual(payload.payment_lines, []); }
     assert.ok(payload.exchange_id);
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log('Browser checks passed at desktop and 390px: customer gate, invoice/item search, mixed return conditions, negative total/keyboard block and difference-only checkout.');
+  console.log('Browser checks passed at desktop and 390px: customer/return search, negative payment block, Offset enabled only below zero, no-cash Offset submission and ordinary checkout.');
 } finally { await browser.close(); }

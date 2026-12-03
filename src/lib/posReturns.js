@@ -31,11 +31,11 @@ export function exchangeDisplayDocument(document) {
   return { ...document, exchange_display: true,
     items: [...(document.items || []), ...(document.exchange_returns || [])],
     grand_total: money(Number(document.grand_total) - credit),
-    paid_amount: money(Number(document.paid_amount) - credit) };
+    paid_amount: Number(document.return_offset_amount) > 0 ? 0 : money(Number(document.paid_amount) - credit) };
 }
 
 export function isReturnProtected(document, documents = []) {
-  return Boolean(document?.wholesale_exchange_id || documents.some(entry =>
+  return Boolean(Number(document?.return_credit_applied) > 0 || document?.wholesale_exchange_id || documents.some(entry =>
     entry.doc_type === 'credit_note' && entry.status !== 'cancelled' && entry.original_invoice_id === document?.id));
 }
 

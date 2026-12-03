@@ -231,6 +231,7 @@ export default function CustomerHeader({
               </span>
             </div>
             {isOverLimit && <span className="badge badge-danger">LIMIT EXCEEDED</span>}
+            {Number(liveCustomer.unallocated_credit) > 0 && <span className="badge badge-success">Credit {formatCurrency(liveCustomer.unallocated_credit)}</span>}
             {isCreditRestricted && <span className="badge badge-warning">CREDIT LOCKED</span>}
           </div>
         )}

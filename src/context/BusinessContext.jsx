@@ -3861,12 +3861,16 @@ export function BusinessProvider({ children }) {
       payments: (docData.payment_lines || []).map(line => ({ method: line.method, amount: Number(line.amount) || 0,
         reference: line.reference || '', cheque_details: line.cheque_details || docData.cheque_details || null }))
     };
-    const result = await runCloudWrite('Saving return and replacement sale', () => supabase.rpc('wholesale_post_exchange_v20', {
-      p_exchange_id: docData.exchange_id, p_request: request
-    }));
+    const rpc = docData.return_mode === 'offset' ? 'wholesale_post_offset_v23' : 'wholesale_post_exchange_v20';
+    const result = await runCloudWrite('Saving return and replacement sale', async () => {
+      const response = await supabase.rpc(rpc, { p_exchange_id: docData.exchange_id, p_request: request });
+      if (docData.return_mode === 'offset' && response.error?.code === 'PGRST202') throw new Error('Run 023_return_balance_offset.sql in Wholesale Supabase before using Offset.');
+      return response;
+    });
     // Never clear a successful exchange just because a subsequent refresh failed.
     await fetchSupabaseData();
     return { ...result.invoice, customer: docData.customer, customer_name: docData.customer_name,
+      customer_credit: result.customer_credit,
       customer_receivable: result.customer_receivable,
       items: (result.invoice.items || []).map(item => ({ ...item,
         product: products.find(product => product.id === item.product_id),
@@ -4805,8 +4809,9 @@ export function BusinessProvider({ children }) {
     if (!doc) return;
     if (isExchangeSale(doc)) {
       const result = await runCloudWrite('Deleting exchange sale and credit notes', async () => {
-        const response = await supabase.rpc('wholesale_delete_exchange_v22', { p_invoice_id: doc.id });
-        if (response.error?.code === 'PGRST202') throw new Error('Run database migration 022_delete_exchange_with_credit_notes.sql in Wholesale Supabase before deleting an exchange.');
+        const rpc = Number(doc.return_offset_amount) > 0 ? 'wholesale_delete_offset_v23' : 'wholesale_delete_exchange_v22';
+        const response = await supabase.rpc(rpc, { p_invoice_id: doc.id });
+        if (response.error?.code === 'PGRST202') throw new Error(`Run database migration ${Number(doc.return_offset_amount) > 0 ? '023_return_balance_offset.sql' : '022_delete_exchange_with_credit_notes.sql'} in Wholesale Supabase before deleting this return.`);
         return response;
       });
       const removedIds = new Set(result.deleted_document_ids || [doc.id]);
@@ -4820,7 +4825,8 @@ export function BusinessProvider({ children }) {
           const updated = (result.products || []).find(entry => entry.id === product.id);
           return updated ? { ...product, weighted_cost_lkr: Number(updated.weighted_cost_lkr), cost_price: Number(updated.weighted_cost_lkr), cost: Number(updated.weighted_cost_lkr) } : product;
         }));
-        setCustomers(prev => prev.map(customer => customer.id === result.customer_id ? { ...customer, current_receivable: Number(result.customer_receivable) } : customer));
+        setCustomers(prev => prev.map(customer => customer.id === result.customer_id ? { ...customer, current_receivable: Number(result.customer_receivable),
+          ...(result.customer_credit != null ? { unallocated_credit: Number(result.customer_credit) } : {}) } : customer));
       };
       applyDeletion();
       // Do not let a refresh begun before deletion reintroduce the old records.

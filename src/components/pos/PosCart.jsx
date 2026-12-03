@@ -23,6 +23,7 @@ export default function PosCart({
   onCheckout,
   onQuickCash,
   onQuickCredit,
+  onOffset,
   onQuickCod
 }) {
   const { stockBalances = {} } = useBusiness();
@@ -86,6 +87,7 @@ export default function PosCart({
   const hasReturns = items.some(item => item.is_return);
   const isCheckoutDisabled = items.length === 0 || hasInTransitItem || hasOverLimitItem || totals.grand_total < 0;
   const isReserveDisabled = items.length === 0 || hasOverLimitItem || hasReturns;
+  const isOffsetDisabled = !hasReturns || !customer || totals.grand_total >= 0 || hasInTransitItem || hasOverLimitItem;
 
   return (
     <div className="pos-cart-shell" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--card-bg)' }}>
@@ -139,6 +141,9 @@ export default function PosCart({
 
         {/* Right Actions: Cash, Credit, Reserve, Checkout */}
         <div className="pos-cart-payment-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={onOffset} disabled={isOffsetDisabled} className="secondary-button small-button"
+            style={{ padding: '6px 12px', opacity: isOffsetDisabled ? 0.45 : 1, color: isOffsetDisabled ? '#888' : '#52e37e', borderColor: isOffsetDisabled ? '#444' : '#28a745' }}
+            title="Apply a negative return total against the customer balance; no cash payment">Offset</button>
           {/* Quick Cash Checkout Action */}
           <button
             type="button"

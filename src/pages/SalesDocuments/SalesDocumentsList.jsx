@@ -494,6 +494,7 @@ export default function SalesDocumentsList() {
           </div>}
           {selectedDoc?.exchange_return_total > 0 && <div className="pos-return-toolbar"><span>
             New items: {formatCurrency(selectedDoc.grand_total)} · Return credit: {formatCurrency(selectedDoc.exchange_return_total)} · Net bill: {formatCurrency(Number(selectedDoc.grand_total) - Number(selectedDoc.exchange_return_total))}. Original invoices and return credits are retained for reporting.
+            {selectedDoc.return_offset_amount > 0 && ` Offset: ${formatCurrency(Number(selectedDoc.return_offset_amount) - Number(selectedDoc.return_credit_added || 0))} against balance · ${formatCurrency(selectedDoc.return_credit_added || 0)} added to customer credit. No cash payment.`}
           </span></div>}
           {selectedDoc ? (
             <table>

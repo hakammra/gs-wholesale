@@ -16,6 +16,8 @@ const business = {
     [row.doc_no, row.product_name, row.item_code].join(' ').toLowerCase().includes(query.toLowerCase())),
   postSalesDocument: async data => {
     window.posPosts.push(data);
+    if (data.return_mode === 'offset') return { ...data, id: 'completed', doc_no: 'INV-OFFSET', grand_total: 0, paid_amount: 0, balance_due: 0,
+      return_offset_amount: 8000, return_credit_added: 8000, customer_credit: 8000, customer_receivable: 0 };
     return { ...data, id: 'completed', doc_no: 'INV-NEW', grand_total: 2000, paid_amount: 2000, balance_due: 0, customer_receivable: 0 };
   }
 };

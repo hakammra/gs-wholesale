@@ -26,7 +26,7 @@ export default function ReturnPicker({ customer, cartItems, onAdd, onClose }) {
     <div className="modal-header"><h3 id="return-title">Return items · {customer.business_name}</h3><button className="modal-close" onClick={onClose} aria-label="Close returns">×</button></div>
     <div className="modal-body">
       <input type="search" autoFocus placeholder="Search item name, code or invoice number…" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search return invoices" />
-      <p className="muted">Recent invoices first. Returns use the original discounted price. Add replacements so the bill total is zero or more.</p>
+      <p className="muted">Recent invoices first. Returns use the original discounted price. Add replacements, or use Offset for a negative total to reduce the customer balance.</p>
       {error && <p role="alert" className="amount-out">{error}</p>}
       {loading ? <p role="status">Loading invoices…</p> : rows.length === 0 ? <p>No returnable items found.</p> : rows.map(item => {
         const pending = cartItems.filter(line => line.is_return && line.original_item_id === item.id).reduce((sum, line) => sum + Math.abs(Number(line.qty)), 0);

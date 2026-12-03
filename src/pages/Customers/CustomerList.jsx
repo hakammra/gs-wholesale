@@ -568,6 +568,7 @@ export default function CustomerList({ onNavigateTab }) {
 
               {/* Financial Metrics Cards */}
               <div className="customer-financial-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 18 }}>
+                {Number(selectedCust.unallocated_credit) > 0 && <div className="stat-card"><p>CUSTOMER CREDIT</p><strong style={{ color: '#52e37e' }}>{formatCurrency(selectedCust.unallocated_credit)}</strong><small>Unused return credit · not cash received</small></div>}
                 <div style={{ background: '#242424', padding: 12, borderRadius: 6, border: '1px solid var(--line)' }}>
                   <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Current Receivable</span>
                   <div className="mono font-semibold" style={{ fontSize: 20, marginTop: 4, color: outstandingDue > 0 ? '#ff8e8e' : '#52e37e' }}>

@@ -168,7 +168,7 @@ export default function WholesalePOS() {
   );
 
   const handleQuickCash = () => {
-    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
+    if (totals.grand_total < 0) { notifyWarning('Use Offset for a negative return total, or add replacements.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -182,7 +182,7 @@ export default function WholesalePOS() {
   };
 
   const handleQuickCredit = () => {
-    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
+    if (totals.grand_total < 0) { notifyWarning('Use Offset for a negative return total, or add replacements.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -195,8 +195,14 @@ export default function WholesalePOS() {
     }).catch(() => {});
   };
 
+  const handleOffset = () => {
+    if (!requireWholesaleCustomer()) return;
+    if (!hasReturns || totals.grand_total >= 0) { notifyWarning('Offset is available only for a negative return total.'); return; }
+    handleCompleteSale({ return_mode: 'offset', payment_lines: [], cheque_details: null, notes: 'Return balance offset' }).catch(() => {});
+  };
+
   const handleQuickCod = () => {
-    if (totals.grand_total < 0) { notifyWarning('Add replacements until the bill total is zero or more.'); return; }
+    if (totals.grand_total < 0) { notifyWarning('Use Offset for a negative return total, or add replacements.'); return; }
     if (currentTab.items.length === 0) {
       notifyWarning('Add products to the bill first');
       return;
@@ -497,7 +503,7 @@ export default function WholesalePOS() {
       return;
     }
     if (!requireWholesaleCustomer()) return;
-    if (totals.grand_total < 0) { notifyWarning('Add replacement items until the total is zero or more. Cash refunds are not available.'); return; }
+    if (totals.grand_total < 0) { notifyWarning('Use Offset to reduce the customer balance, or add replacements. Cash refunds are not available.'); return; }
     if (!currentTab.source_reserved_doc_id && currentTab.items.some(item => item.product?.pos_transit_only || item.product?.is_transit_group)) {
       notifyWarning('Items selected from the In Transit tab cannot be invoiced yet. Use Reserve Stock, then convert the reservation after arrival.');
       return;
@@ -535,7 +541,8 @@ export default function WholesalePOS() {
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
-      if (totals.grand_total < 0) throw new Error('Add replacements until the bill total is zero or more.');
+      if (totals.grand_total < 0 && paymentData.return_mode !== 'offset') throw new Error('Use Offset for a negative return total, or add replacements.');
+      if (paymentData.return_mode === 'offset' && totals.grand_total >= 0) throw new Error('Offset requires a negative total.');
       if (hasReturns && currentTab.source_reserved_doc_id) throw new Error('Complete reservations separately from exchanges.');
       if (!currentTab.customer?.id) {
         throw new Error('Select a wholesale customer before completing this sale.');
@@ -546,6 +553,7 @@ export default function WholesalePOS() {
       const docPayload = {
         doc_type: 'sales_invoice',
         exchange_id: currentTab.exchange_id,
+        return_mode: paymentData.return_mode,
         source_reserved_doc_id: currentTab.source_reserved_doc_id || null,
         customer_id: currentTab.customer.id,
         customer_name: currentTab.customer.business_name,
@@ -570,11 +578,14 @@ export default function WholesalePOS() {
 
       const updatedCust = liveCust ? {
         ...liveCust,
-        current_receivable: outstanding
+        current_receivable: outstanding,
+        unallocated_credit: postedDoc.customer_credit ?? liveCust.unallocated_credit
       } : null;
 
       // Notify success with exact customer outstanding balance if credit was used
-      if (postedDoc.balance_due > 0 && liveCust) {
+      if (postedDoc.return_offset_amount > 0) {
+        notifySuccess(`Offset saved. Customer balance: ${formatCurrency(outstanding)}${postedDoc.customer_credit > 0 ? ` · Credit: ${formatCurrency(postedDoc.customer_credit)}` : ''}`);
+      } else if (postedDoc.balance_due > 0 && liveCust) {
         notifySuccess(`Invoice ${postedDoc.doc_no} posted! ${liveCust.business_name} Outstanding Balance: ${formatCurrency(outstanding)}`);
       } else {
         notifySuccess(`Invoice ${postedDoc.doc_no} posted successfully!`);
@@ -703,7 +714,7 @@ export default function WholesalePOS() {
       />
       <div className="pos-return-toolbar"><button type="button" className="secondary-button" disabled={!currentTab.customer?.id || !!currentTab.source_reserved_doc_id}
         onClick={() => setIsReturnOpen(true)} title="Select this customer's original invoice items">↩ Return items</button>
-        {hasReturns && <span>Return credit {formatCurrency(totals.return_total)} · {totals.grand_total < 0 ? 'Add replacements to continue' : 'Only the difference is payable'}</span>}
+        {hasReturns && <span>Return credit {formatCurrency(totals.return_total)} · {totals.grand_total < 0 ? 'Use Offset to deduct from the customer balance, or add replacements' : 'Only the difference is payable'}</span>}
       </div>
       {isReturnOpen && currentTab.customer && <ReturnPicker key={currentTab.customer.id} customer={currentTab.customer} cartItems={currentTab.items}
         onClose={() => setIsReturnOpen(false)} onAdd={(item, qty, damaged) => handleUpdateCurrentTab(tab => {
@@ -813,6 +824,7 @@ export default function WholesalePOS() {
             onCheckout={handleTriggerCheckout}
             onQuickCash={handleQuickCash}
             onQuickCredit={handleQuickCredit}
+            onOffset={handleOffset}
             onQuickCod={handleQuickCod}
           />
         </div>
@@ -1328,7 +1340,7 @@ export default function WholesalePOS() {
           <div className="modal-box modal-md" style={{ maxWidth: 540 }}>
             <div className="modal-header" style={{ background: '#12251a', borderBottom: '1px solid #10b981' }}>
               <h3 style={{ color: '#52e37e', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-                <span>✅</span> Sale Completed & Invoice Posted
+                <span>✅</span> {completedSaleDoc.return_offset_amount > 0 ? 'Offset Saved' : 'Sale Completed & Invoice Posted'}
               </h3>
               <button
                 type="button"
@@ -1379,6 +1391,10 @@ export default function WholesalePOS() {
                   </div>
                 </div>
               </div>
+
+              {completedSaleDoc.return_offset_amount > 0 && <div className="pos-return-toolbar">
+                <span>Balance reduced: {formatCurrency(Number(completedSaleDoc.return_offset_amount) - Number(completedSaleDoc.return_credit_added || 0))} · Customer credit: {formatCurrency(completedSaleDoc.customer_credit || 0)} · No cash payment</span>
+              </div>}
 
               {/* Outstanding Balance Highlight Box */}
               <div style={{
