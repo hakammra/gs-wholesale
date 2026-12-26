@@ -4,6 +4,7 @@ import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency } from '../../lib/formatters';
+import { EXPENSE_CATEGORIES, classifyPayment } from '../../lib/financialCategories';
 
 export default function CashflowOverview() {
   const {
@@ -34,7 +35,7 @@ export default function CashflowOverview() {
 
   const [incomeForm, setIncomeForm] = useWorkspaceState('cashflow:incomeForm', {
     amount: '',
-    income_category: "Owner's Capital Investment (Initial)",
+    income_category: 'Other Operating Income',
     payment_date: new Date().toISOString().slice(0, 10),
     payment_method: 'cash',
     payer_name: '',
@@ -112,7 +113,7 @@ export default function CashflowOverview() {
       setIsIncomeModalOpen(false);
       setIncomeForm({
         amount: '',
-        income_category: "Owner's Capital Investment (Initial)",
+        income_category: 'Other Operating Income',
         payment_date: new Date().toISOString().slice(0, 10),
         payment_method: 'cash',
         payer_name: '',
@@ -179,14 +180,8 @@ export default function CashflowOverview() {
                       value={expenseForm.expense_category}
                       onChange={(e) => setExpenseForm(prev => ({ ...prev, expense_category: e.target.value }))}
                     >
-                      <option value="General Expense">General Operational Expense</option>
-                      <option value="Shop Rent">Shop / Warehouse Rent</option>
-                      <option value="Electricity & Utilities">Electricity & Utilities</option>
-                      <option value="Transport & Delivery">Transport & Local Delivery</option>
-                      <option value="Staff Salaries">Staff Salaries / Allowance</option>
-                      <option value="Petty Cash">Petty Cash Top-up</option>
-                      <option value="Packaging & Printing">Packaging & Bill Printing</option>
-                      <option value="Maintenance">Equipment / Repair Maintenance</option>
+                      {EXPENSE_CATEGORIES.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+                      {expenseForm.expense_category === 'Petty Cash' && <option value="Petty Cash">Petty Cash Top-up (review)</option>}
                     </select>
                   </div>
                   <div>
@@ -327,13 +322,14 @@ export default function CashflowOverview() {
                     onChange={(e) => setIncomeForm(prev => ({ ...prev, income_category: e.target.value }))}
                     style={{ fontWeight: 600 }}
                   >
+                    <option value="Other Operating Income">Other operating income</option>
                     <optgroup label="Owner & Equity Capital">
                       <option value="Owner's Capital Investment (Initial)">Owner's Initial Capital Investment</option>
                       <option value="Additional Owner Equity / Capital Injection">Additional Owner Equity / Capital Injection</option>
                       <option value="Partner / Shareholder Contribution">Partner / Shareholder Contribution</option>
-                      <option value="Director / Owner Personal Loan to Business">Director / Owner Personal Loan to Business</option>
                     </optgroup>
                     <optgroup label="Financing & Loans">
+                      <option value="Director / Owner Personal Loan to Business">Director / Owner Personal Loan to Business</option>
                       <option value="Bank Business Loan / Financing Facility">Bank Business Loan / Financing Facility</option>
                       <option value="Short-term Working Capital Loan">Short-term Working Capital Loan</option>
                     </optgroup>
@@ -354,7 +350,8 @@ export default function CashflowOverview() {
                   <label>Investor / Payer / Source</label>
                   <input
                     type="text"
-                    placeholder="e.g. Managing Director, Commercial Bank, Partner Name"
+                    required={classifyPayment({payment_type:'direct_income', income_category:incomeForm.income_category}) === 'capital'}
+                    placeholder="Investor name or other source"
                     value={incomeForm.payer_name}
                     onChange={(e) => setIncomeForm(prev => ({ ...prev, payer_name: e.target.value }))}
                   />
@@ -407,7 +404,7 @@ export default function CashflowOverview() {
                   Cancel
                 </button>
                 <button type="submit" className="primary-button" style={{ background: '#1d733a', borderColor: '#28a745', fontWeight: 800 }} disabled={isSavingEntry}>
-                  {isSavingEntry ? 'Saving…' : 'Save Capital Inflow'}
+                  {isSavingEntry ? 'Saving…' : 'Save Inflow'}
                 </button>
               </div>
             </form>

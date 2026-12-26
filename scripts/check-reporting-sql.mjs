@@ -17,6 +17,17 @@ try {
     set test.access='admin';`);
   const migration=await sql('supabase/sql/024_reporting_history_read_model.sql');
   await db.exec(migration);await db.exec(migration);
+  const closeMigration=await sql('supabase/sql/025_financial_statement_closes.sql');
+  await db.exec(closeMigration);await db.exec(closeMigration);
+  const verified = {inventory: 480000, transit: 0, receivables: 30000, chequesReceived: 0, supplierAdvances: 0, payables: 0, chequesIssued: 0, customerCredits: 0};
+  const close = (balances, revision) => scalar('select to_jsonb(wholesale_save_statement_close_v25($1,$2,$3,$4))',
+    ['2025-09-30', balances, 'Verified fixture close', revision]);
+  assert.equal((await close(verified, null)).revision, 1);
+  assert.equal((await close({...verified, inventory: 485000}, 1)).revision, 2);
+  await reject(()=>close(verified, 1), /changed elsewhere/);
+  await reject(()=>close({...verified, transit: -20}, 2), /nonnegative/);
+  await reject(()=>close({}, 2), /Enter each closing balance/);
+  assert.equal(await scalar('select count(*) from wholesale_statement_closes'),1);
   await db.exec(`insert into customers(id,customer_code,business_name,current_receivable) values('${id(1)}','C1','Wholesale only',26250);
     insert into suppliers(id,supplier_code,name,current_payable) values('${id(2)}','S1','Supplier',2000);
     insert into products(id,item_code,name) values('${id(3)}','P1','SSD');
@@ -43,15 +54,20 @@ try {
   snapshot=await scalar('select wholesale_reporting_snapshot_v24()');
   assert.equal(snapshot.sales.length,1250,'Viewer can read complete report');
   assert.equal(await scalar('select count(*) from wholesale_history_openings'),1,'Viewer opening read allowed');
+  assert.equal(await scalar('select count(*) from wholesale_statement_closes'),1,'Viewer close read allowed');
+  await reject(()=>close(verified, 2),/Administrator PIN/);
+  await reject(()=>db.exec('update wholesale_statement_closes set revision=1'),/permission denied/);
   await reject(()=>scalar('select wholesale_record_existing_opening_v24($1,$2,$3,$4,$5,$6)',['customer',id(1),1,null,'viewer',true]),/Administrator PIN/);
   await reject(()=>db.exec('update wholesale_history_openings set amount=1'),/permission denied/);
   await db.exec("set test.access='locked';");
   assert.equal(await scalar('select count(*) from wholesale_history_openings'),0,'Locked session sees no metadata');
+  assert.equal(await scalar('select count(*) from wholesale_statement_closes'),0,'Locked session sees no closing balances');
   await reject(()=>scalar('select wholesale_reporting_snapshot_v24()'),/staff PIN required/);
   await db.exec('reset role;set role anon;');
   await reject(()=>scalar('select wholesale_reporting_snapshot_v24()'),/permission denied/);
   await reject(()=>scalar('select count(*) from wholesale_history_openings'),/permission denied/);
+  await reject(()=>scalar('select count(*) from wholesale_statement_closes'),/permission denied/);
   await db.exec('reset role;');
   assert.equal(Number(await scalar(`select current_receivable from customers where id='${id(1)}'`)),26250);
-  console.log('Reporting SQL passed: 1,250 complete rows + nested items, idempotent migration/opening, unchanged balances, staff/viewer/locked/anonymous permissions.');
+  console.log('Reporting SQL passed: complete snapshot, verified openings and closes, concurrent close protection, admin/viewer/locked/anonymous permissions.');
 }finally{await db.close();}

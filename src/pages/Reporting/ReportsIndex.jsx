@@ -8,12 +8,15 @@ import {formatDate} from '../../lib/formatters';
 import {downloadReportCsv,downloadReportPdf,printReport} from '../../lib/reportExports';
 import FinanceTable,{financeCell} from '../../components/finance/FinanceTable';
 import DocumentPreview from '../../components/finance/DocumentPreview';
+import FinancialStatements from '../../components/finance/FinancialStatements';
+
+const reportMenu = [['statements', 'Financial Statements', 'Finance'], ...REPORT_MENU];
 
 export default function ReportsIndex() {
   const {companySettings={}}=useBusiness();
   const {data,loading,error,refresh}=useReportingData();
   const [chosen,setChosen]=useWorkspaceState('reports:reportType','profit_loss');
-  const type=REPORT_MENU.some(r=>r[0]===chosen)?chosen:'profit_loss';
+  const type=reportMenu.some(r=>r[0]===chosen)?chosen:'profit_loss';
   const [menuSearch,setMenuSearch]=useState(''),[rowSearch,setRowSearch]=useState('');
   const [preset,setPreset]=useWorkspaceState('reports:preset','this_month');
   const [start,setStart]=useWorkspaceState('reports:customStart',reportDateKey().slice(0,7)+'-01');
@@ -23,14 +26,14 @@ export default function ReportsIndex() {
   const customerFilter=['sales_profit','sales_detail','payment_types','payment_customers','customer_settlements','sales_customers','invoices','unpaid_sales','aging','delivery'].includes(type);
   const supplierFilter=type.startsWith('purchase_') || ['supplier_settlements','supplier_money','purchased_products','unpaid_purchases'].includes(type);
   const methodFilter=['payment_types','payment_customers','customer_settlements','purchase_methods','purchase_suppliers','supplier_settlements','supplier_money'].includes(type);
-  const report=useMemo(()=>buildWholesaleReport(data || {},type,range,{customer:customerFilter?customer:'',supplier:supplierFilter?supplier:'',method:methodFilter?method:''}),[data,type,range.start,range.end,customer,supplier,method,customerFilter,supplierFilter,methodFilter]);
+  const report=useMemo(()=>type==='statements' ? {rows:[],columns:[]} : buildWholesaleReport(data || {},type,range,{customer:customerFilter?customer:'',supplier:supplierFilter?supplier:'',method:methodFilter?method:''}),[data,type,range.start,range.end,customer,supplier,method,customerFilter,supplierFilter,methodFilter]);
   const normalized=useMemo(()=>financeData(data || {}),[data]);
   useEffect(()=>{setPage(0);},[type,preset,start,end,customer,supplier,method,rowSearch]);
   const searched=useMemo(()=>rowSearch.trim()?report.rows.filter(r=>report.columns.some(c=>String(r[c.key] ?? '').toLowerCase().includes(rowSearch.trim().toLowerCase()))):report.rows,[report,rowSearch]);
   const period=report.isSnapshot?'Current snapshot - '+formatDate(reportDateKey()):(range.start?formatDate(range.start):'Since start')+' to '+formatDate(range.end);
   const exported={...report,period,monthHeadings:['transactions','cashflow'].includes(type),fileName:type+'-'+(report.isSnapshot?reportDateKey():(range.start || 'start')+'-to-'+range.end)};
   const ready=Boolean(data) && !error && !loading && (report.isSnapshot || !invalid);
-  const menu=REPORT_MENU.filter(r=>r.slice(1).join(' ').toLowerCase().includes(menuSearch.toLowerCase()));
+  const menu=reportMenu.filter(r=>r.slice(1).join(' ').toLowerCase().includes(menuSearch.toLowerCase()));
   const safePage=Math.min(page,Math.max(0,Math.ceil(searched.length/50)-1));
   return <div className="reports-page finance-reports">
     <div className="reports-page-intro"><h3>Reports & Export</h3><p>Sales, settlements, costs and stock losses from Wholesale records.</p></div>
@@ -40,6 +43,7 @@ export default function ReportsIndex() {
         {!menu.length && <p>No matching reports.</p>}
       </aside>
       <div className="finance-report-content">
+        {type==='statements' ? <FinancialStatements data={data} loading={loading} error={error} refresh={refresh} companyName={companySettings.business_name}/> : <>
         {!report.isSnapshot && <div className="panel-card reports-range-panel"><div className="reports-range-presets">{REPORT_PRESETS.map(([key,title])=><button key={key} className={'secondary-button small-button '+(preset===key?'active':'')} aria-pressed={preset===key} onClick={()=>setPreset(key)}>{title}</button>)}</div>
           {preset==='custom' && <div className="reports-custom-range"><label>From<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label></div>}
           <small className={invalid?'amount-out':'reports-period-label'}>{invalid?'Choose a valid date range.':period}</small></div>}
@@ -58,7 +62,7 @@ export default function ReportsIndex() {
             <div className="finance-heading"><label className="finance-row-search">Search table<input type="search" value={rowSearch} onChange={e=>setRowSearch(e.target.value)} placeholder="Reference, customer, product…"/></label><small>{searched.length} of {report.rows.length} rows · Totals and exports include every filtered record.</small></div>
             <FinanceTable report={{...report,rows:searched}} page={safePage} onPage={setPage} onView={setPreview} monthHeadings={['transactions','cashflow'].includes(type)}/>
           </>}
-        </div>
+        </div></>}
       </div>
     </div>
     {preview && <DocumentPreview raw={data} reference={preview} companyName={companySettings.business_name} onClose={()=>setPreview(null)}/>}

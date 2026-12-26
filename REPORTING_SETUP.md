@@ -4,15 +4,26 @@ This change adapts the Retail reporting layout and accounting ideas to Wholesale
 
 ## Database execution order
 
-For this existing installation, run **only the new migration** in Wholesale's Supabase SQL editor:
+Run these in order in Wholesale's Supabase SQL editor. If 024 is already applied, start at 025.
 
 1. `supabase/sql/024_reporting_history_read_model.sql`
+2. `supabase/sql/025_financial_statement_closes.sql`
 
 It requires the existing initial schema and the staff authorization helpers from `013_secure_authenticated_data_access.sql`. Keep the earlier migrations already applied to your installation. Do not rerun the old anonymous-access migration `004`.
 
 Migration 024 adds read-model indexes, one small opening-history metadata table and two guarded functions. It does **not** change customer/supplier balances, stock, costs, invoices, payments or expenses. The report function reads a complete, consistent database snapshot as one JSON response, with counts checked by the client; the REST table row limit cannot silently shorten it. If fetching fails, exports are disabled instead of falling back to capped cached data.
 
 After applying 024 and deploying the frontend, open Reports and click Refresh. Staff viewers may read/export. Only an unlocked admin may register verified existing opening metadata. Locked/anonymous sessions cannot use the report function.
+
+## Monthly and three-month statements
+
+Open **Reports → Financial Statements**. Choose the ending month and either one month or three consecutive months. The current month ends today. **Download Excel** exports the same calculations in Income Statement, Balance Sheet and Cash Flow tabs.
+
+Enter salary, rent, travel, utilities and miscellaneous payments once in **Cashflow → + Expense** with the actual payment or cheque issue date. Existing categories still feed the reports. Use **+ Inflow** for other income, investor contributions or loans. Capital uses the investor name on the existing entry and stays in equity. Loan principal stays in financing. Cash flow uses actual cheque clearance dates. The income statement uses saved sale costs and recorded expense dates. Unpaid payroll and rent need a separate accrual outside this workflow.
+
+The current balance sheet fills available POS balances. For a past closing date, enter verified figures through **Balance Sheet → Verify closing balances**. Use stock at cost, include reserved units in inventory on hand, and exclude uncleared cheques from the trade balances if they are shown on separate lines. Capture the current figures before starting the next month's transactions. Migration 025 saves the verification by date. Cash, recorded borrowing, contributions and retained earnings recalculate from dated records. Review any difference between assets and liabilities plus equity. A saved close does not lock or change source transactions, so recheck it after backdated edits.
+
+These are management statements for the recorded Wholesale activity. Review unclassified cash references and missing cost or closing balances before relying on totals. Retail figures and profit-sharing percentages are outside the calculation.
 
 ## Available reports
 
@@ -68,6 +79,7 @@ Core checks:
 npm run build
 node scripts/check-report-data.mjs
 node scripts/check-wholesale-finance.mjs
+node scripts/check-financial-statements.mjs
 ```
 
 Additional isolated checks (no live Supabase writes):
@@ -91,9 +103,9 @@ These commands stage this reporting work while leaving the pre-existing Retail b
 
 ```powershell
 git status --short
-git add src scripts/check-wholesale-finance.mjs scripts/check-reporting-sql.mjs scripts/check-reporting-browser.mjs scripts/check-reporting-context.mjs supabase/sql/024_reporting_history_read_model.sql REPORTING_SETUP.md
+git add src scripts/check-financial-statements.mjs scripts/check-reporting-sql.mjs scripts/check-reporting-browser.mjs supabase/sql/025_financial_statement_closes.sql REPORTING_SETUP.md
 git diff --cached --stat
-git commit -m "Add Wholesale financial reports and complete transaction histories"
+git commit -m "Add monthly and three-month Wholesale financial statements"
 git push origin HEAD
 ```
 

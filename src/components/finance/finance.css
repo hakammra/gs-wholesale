@@ -37,8 +37,23 @@
 .finance-opening-overlay .finance-checkbox { flex-direction:row;align-items:center;line-height:1.5; }
 .finance-checkbox input { width:18px;flex-shrink:0; }
 .finance-cashflow .report-summary-grid strong,.finance-reports .report-summary-grid strong { font-size:clamp(15px,1.6vw,23px);overflow-wrap:anywhere; }
+.statement-panel { min-width:0; }
+.statement-tabs { margin:18px 0; }
+.statement-table { width:100%;border-collapse:collapse;font-size:13px; }
+.statement-table th,.statement-table td { padding:10px 12px;border-bottom:1px solid var(--line); }
+.statement-table th { text-align:left;font-weight:500;white-space:normal; }
+.statement-table td,.statement-table thead th:last-child { text-align:right; }
+.statement-table td { white-space:nowrap;font-variant-numeric:tabular-nums; }
+.statement-table thead th,.statement-section th { background:#10171f;color:#bdcedd;font-weight:700; }
+.statement-total,.statement-subtotal { background:#1b2935; }
+.statement-total td,.statement-total th,.statement-subtotal td,.statement-subtotal th,.statement-check td,.statement-check th { font-weight:700; }
+.statement-source { color:var(--muted);font-size:12px;overflow-wrap:anywhere; }
+.statement-close-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px; }
+.statement-close-fields input { width:100%;min-width:0; }
 @media(max-width:1000px) { .finance-report-layout { grid-template-columns:minmax(0,1fr); }.finance-report-menu { position:static;max-height:260px; }.finance-report-menu>div { display:flex;flex-wrap:wrap;gap:6px; }.finance-report-menu h4 { width:100%;margin:10px 0 2px; }.finance-report-menu .report-selector { width:auto;flex:1 1 180px;margin:0; } }
 @media(max-width:600px) {
+  .statement-table th,.statement-table td { padding:9px 6px;font-size:11px; }
+  .statement-tabs button { flex:1;min-height:42px; }
   .finance-scroll-hint { display:block;color:var(--muted);font-size:10px;text-align:right;margin:7px 0; }
   .finance-reports .panel-card,.finance-cashflow .panel-card,.party-history-panel { padding:12px; }
   .finance-heading { align-items:stretch;gap:10px; }.finance-heading>.finance-actions { width:100%; }.finance-heading>.finance-actions>button { flex:1; }

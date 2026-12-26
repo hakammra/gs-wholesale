@@ -13,7 +13,16 @@ export const useReportingData=()=>({data,loading:false,error:'',refresh:async()=
 export const useBusiness=()=>({companySettings:{business_name:'Wholesale Test'}});
 export const useAuth=()=>({isAdmin:!location.search.includes('viewer'),isReadOnly:location.search.includes('viewer')});
 export const useWorkspaceState=(_key,value)=>React.useState(value);
-export const supabase={rpc:async()=>({error:{message:'Fixture: no writes'}})};`;
+const closes = new Map();
+export const supabase={
+  from:()=>({select:()=>({eq:(_field,date)=>({maybeSingle:async()=>({data:closes.get(date) || null})})})}),
+  rpc:async(name,args)=>{
+    if(name!=='wholesale_save_statement_close_v25')return {error:{message:'Fixture: no writes'}};
+    const record={close_date:args.p_close_date,balances:args.p_balances,source_note:args.p_source_note,revision:1};
+    closes.set(record.close_date,record);
+    return {data:record};
+  }
+};`;
 const built=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Reports from './src/pages/Reporting/ReportsIndex.jsx';import PartyHistory from './src/components/finance/PartyHistory.jsx';import Cashflow from './src/components/finance/CashflowLedger.jsx';function App(){const[tab,setTab]=React.useState('reports');return <><nav>{['reports','customer','supplier','cashflow'].map(s=><button onClick={()=>setTab(s)} key={s}>{s}</button>)}</nav>{tab==='reports'?<Reports/>:tab==='cashflow'?<Cashflow/>:<PartyHistory kind={tab==='customer'?'customer':'supplier'} id={tab==='customer'?'c':'v'}/>}</>;}createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,format:'iife',plugins:[{name:'fixture-context',setup(builder){
   builder.onResolve({filter:/(context\/(BusinessContext|ReportingContext|AuthContext)|hooks\/useWorkspaceState|lib\/supabaseClient)$/},()=>({path:'fixture',namespace:'test'}));
   builder.onLoad({filter:/.*/,namespace:'test'},()=>({contents:mock,loader:'jsx',resolveDir:process.cwd()}));
@@ -24,6 +33,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.GS
 try {
   for(const width of [1280,390,360]) {
     const page=await browser.newPage({viewport:{width,height:844},acceptDownloads:true});
+    await page.clock.setFixedTime(new Date('2026-12-27T08:00:00Z'));
     page.setDefaultTimeout(8000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:html}));
@@ -43,6 +53,25 @@ try {
     await page.getByRole('button',{name:'Print',exact:true}).click();
     await page.locator('iframe').waitFor();await page.waitForTimeout(300);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Reports fit viewport '+width);
+    await page.getByRole('searchbox',{name:'Find a report'}).fill('financial statements');
+    await page.getByRole('button',{name:'Financial Statements',exact:true}).click();
+    await page.getByLabel('Ending month').fill('2026-11');
+    await page.locator('.statement-panel select').selectOption('3');
+    await page.getByRole('button',{name:'Balance Sheet',exact:true}).click();
+    await page.getByText('Closing balances needed',{exact:false}).first().waitFor();
+    await page.getByRole('button',{name:'Verify closing balances',exact:true}).click();
+    const closingForm=page.getByRole('dialog',{name:'Verify closing balances'});
+    for (const field of await closingForm.getByRole('spinbutton').all()) await field.fill('0');
+    await closingForm.getByLabel('Inventory on hand',{exact:true}).fill('12500');
+    await closingForm.getByLabel('Source or reference').fill('Fixture close');
+    await closingForm.getByRole('checkbox').check();
+    await closingForm.getByRole('button',{name:'Save closing balances'}).click();
+    await page.getByText('Verified against Fixture close').waitFor();
+    assert.match(await page.getByRole('row').filter({hasText:'Inventory on hand'}).innerText(),/12,500/);
+    const workbookPromise=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download Excel',exact:true}).click();
+    assert.equal((await workbookPromise).suggestedFilename(),'financial-statements_2026-09-01_to_2026-11-30.xlsx');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Statements fit viewport '+width);
     await page.getByRole('button',{name:'customer',exact:true}).click();
     await page.getByRole('heading',{name:'Transaction History'}).waitFor();
     assert.match(await page.locator('thead').innerText(),/Balance after/);
@@ -79,5 +108,5 @@ try {
     assert.deepEqual(errors,[]);await page.close();
   }
   const viewer=await browser.newPage();await viewer.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:html}));await viewer.goto('http://localhost/?viewer');await viewer.getByRole('button',{name:'customer',exact:true}).click();assert.equal(await viewer.getByRole('button',{name:'Opening',exact:true}).count(),0,'Viewer has no opening write control');await viewer.close();
-  console.log('Report/history UI passed at 1280, 390 and 360px: menu/date filters, damage totals, PDF downloads, complete pagination, opening safety, viewer access, nested preview scroll and mobile table scrolling.');
+  console.log('Report/history UI passed at 1280, 390 and 360px, including three-month statements, closing balances, Excel download and history previews.');
 }finally{await browser.close();}

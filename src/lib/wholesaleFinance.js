@@ -1,4 +1,5 @@
 import {inReportRange, reportDateKey, salesProfitData} from './reportData.js';
+import {classifyPayment, recordsMoney} from './financialCategories.js';
 
 export const amount=value=>Number.isFinite(Number(value)) ? Number(value) : 0;
 export const round=value=>(Math.sign(amount(value))*Math.round((Math.abs(amount(value))+Number.EPSILON)*100)/100) || 0;
@@ -264,9 +265,9 @@ export function buildWholesaleReport(raw,type,range,filters={}) {
   if(type==='damage')return make(damages,[col('date','Date','date'),col('reference','Reference'),col('product','Product'),col('type','Type'),col('quantity','Qty','number'),money('unitCost','Saved unit cost'),money('cost','Damaged value'),money('expense','Additional P&L loss')],
     [['Damaged units',sum(damages,'quantity'),'number'],['Additional loss',hasUnknown(damages,'expense') ? null : sum(damages,'expense')]],'Damage at recorded event costs. Warranty replacement costs already in COGS are shown but not expensed twice. No automatic expense payment is created.');
   if(type==='profit_loss') {
-    const expenses=data.payments.filter(p=>['operational_expense','expense'].includes(p.payment_type) && !p.landed_cost_id && !p.purchase_id && !p.transit_shipment_id && inReportRange(p.payment_date || p.created_at,range));
+    const expenses=data.payments.filter(p=>classifyPayment(p)==='expense' && recordsMoney(p) && inReportRange(p.payment_date || p.created_at,range));
     const expenseTotal=sum(expenses,'amount'),damage=hasUnknown(damages,'expense') ? null : sum(damages,'expense');
-    const otherIncome=sum(data.payments.filter(p=>p.payment_type==='other_income' && inReportRange(p.payment_date || p.created_at,range)),'amount');
+    const otherIncome=sum(data.payments.filter(p=>classifyPayment(p)==='other_income' && recordsMoney(p) && inReportRange(p.payment_date || p.created_at,range)),'amount');
     const net=profit.profit==null || damage==null ? null : round(profit.profit+otherIncome-expenseTotal-damage);
     return make([{line:'Net sales after returns',amount:profit.revenue},{line:'Cost at sale',amount:profit.cost},{line:'Gross profit',amount:profit.profit},{line:'Other recorded income',amount:otherIncome},{line:'Recorded operating expenses',amount:expenseTotal},{line:'Additional damaged-stock loss',amount:damage},{line:'Net recorded profit / loss',amount:net}],
       [col('line','Line'),money('amount','LKR')],[['Net sales',profit.revenue],['Gross profit',profit.profit],['Expenses + damage',damage==null ? null : expenseTotal+damage],['Net profit / loss',net]],
