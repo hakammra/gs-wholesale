@@ -3,9 +3,14 @@ import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency } from '../../lib/formatters';
+import {useReportingData} from '../../context/ReportingContext';
+import PartyHistory from '../../components/finance/PartyHistory';
 
 export default function SupplierList() {
-  const { suppliers, saveSupplier, deleteSupplier, recordSupplierAdvance, currencies } = useBusiness();
+  const { suppliers: cachedSuppliers, saveSupplier, deleteSupplier, recordSupplierAdvance, currencies,companySettings={} } = useBusiness();
+  const {data:reportingData}=useReportingData();
+  const suppliers=reportingData?.suppliers || cachedSuppliers;
+  const [historyId,setHistoryId]=useState(null);
   const { notifySuccess } = useNotification();
 
   const [searchTerm, setSearchTerm] = useWorkspaceState('suppliers:searchTerm', '');
@@ -70,6 +75,7 @@ export default function SupplierList() {
     <div>
       {/* Top Action Toolbar */}
       <div className="action-toolbar">
+        <input type="search" aria-label="Search suppliers" placeholder="Search suppliers…" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)}/>
         <button
           onClick={() => setEditingSupplier({ name: '', country: 'China', contact_person: '', phone: '', email: '', default_currency: 'USD', default_lead_days: 10, bank_details: '' })}
           className="toolbar-button bright"
@@ -110,6 +116,7 @@ export default function SupplierList() {
                     </td>
                     <td>{sup.default_lead_days || 10} Days</td>
                     <td>
+                      <button onClick={()=>setHistoryId(sup.id)} className="secondary-button small-button">History</button>
                       <button
                         onClick={() => handleOpenAdvance(sup)}
                         className="success-button small-button"
@@ -145,6 +152,7 @@ export default function SupplierList() {
         </div>
       </div>
 
+      {historyId && <div className="modal-overlay finance-history-overlay"><div className="modal-box finance-history-modal" role="dialog" aria-label="Supplier history"><div className="modal-header"><h3>{suppliers.find(s=>s.id===historyId)?.name} — History</h3><button className="modal-close" onClick={()=>setHistoryId(null)}>×</button></div><div className="modal-body"><PartyHistory kind="supplier" id={historyId} companyName={companySettings.business_name}/></div></div></div>}
       {/* Record Advance Modal */}
       {advanceSupplier && (
         <div className="modal-overlay">

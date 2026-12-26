@@ -27,6 +27,7 @@ export function reportRange(preset, start, end, now = new Date()) {
 }
 
 export const inReportRange = (value, range) => {
+  if (!value) return false;
   const key = reportDateKey(value);
   return Boolean(key) && (!range.start || key >= range.start) && (!range.end || key <= range.end);
 };
@@ -59,6 +60,20 @@ export function salesProfitData(documents, products, range) {
     const netRevenue = Math.abs(Number(document.grand_total) || 0) - Math.abs(Number(document.tax_total) || 0);
     const ratio = beforeDiscount > 0 ? netRevenue / beforeDiscount : 0;
     if (isReturn) returnedSales += netRevenue;
+
+    // A legacy header without item records is still revenue. Its missing
+    // item costs must make profit incomplete rather than silently disappear.
+    if (!items.length && netRevenue !== 0) {
+      missingCosts++;
+      const row = { date: document.doc_date || document.created_at, reference: document.doc_no,
+        type: isReturn ? 'Return' : 'Sale', customer: document.customer_name || 'Customer',
+        code: '-', product: 'Unitemized document', soldQty: 0, unitCost: null, cost: null,
+        revenue: direction * netRevenue, profit: null, margin: null };
+      details.push(row);
+      grouped.set('unitemized:' + (document.id || document.doc_no || details.length),
+        { ...row, missingCosts: 1 });
+      return;
+    }
 
     items.forEach((item, index) => {
       const productId = item.product_id || item.product?.id;

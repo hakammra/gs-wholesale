@@ -3,27 +3,35 @@ import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { useBusiness } from '../../context/BusinessContext';
 import { useNotification } from '../../context/NotificationContext';
 import { formatCurrency, formatDate } from '../../lib/formatters';
-import { generateStatementPDF, generateInvoicePDF } from '../../lib/pdfGenerator';
+import { generateInvoicePDF } from '../../lib/pdfGenerator';
+import {useReportingData} from '../../context/ReportingContext';
+import {financeData,buildPartyHistory,partyHistoryReport} from '../../lib/wholesaleFinance';
+import {downloadReportPdf} from '../../lib/reportExports';
+import PartyHistory from '../../components/finance/PartyHistory';
 import { buildWhatsAppSettlementMessage, generateWhatsAppMessageLink, shareWhatsAppContent } from '../../lib/exportUtils';
 
 export default function CustomerList({ onNavigateTab }) {
   const {
-    customers = [],
+    customers: cachedCustomers = [],
     saveCustomer,
     deleteCustomer,
     recordCustomerSettlement,
-    salesDocuments = [],
-    cheques = [],
-    payments = [],
+    salesDocuments: cachedSales = [],
+    cheques: cachedCheques = [],
+    payments: cachedPayments = [],
     companySettings = {}
   } = useBusiness();
+  const reporting=useReportingData();
+  const complete=useMemo(()=>reporting.data ? financeData(reporting.data) : null,[reporting.data]);
+  const customers=complete?.customers || cachedCustomers, salesDocuments=complete?.sales || cachedSales;
+  const cheques=complete?.cheques || cachedCheques, payments=complete?.payments || cachedPayments;
 
   const { notifySuccess, notifyError, notifyWarning } = useNotification();
 
   const [searchTerm, setSearchTerm] = useWorkspaceState('customers:searchTerm', '');
   const [filterType, setFilterType] = useWorkspaceState('customers:filterType', 'all'); // 'all' | 'has_balance' | 'good_standing'
   const [selectedCustomerId, setSelectedCustomerId] = useWorkspaceState('customers:selectedCustomerId', customers[0]?.id || null);
-  const [activeTab, setActiveTab] = useWorkspaceState('customers:activeTab', 'invoices'); // 'invoices' | 'payments' | 'cheques' | 'aging'
+  const [activeTab, setActiveTab] = useWorkspaceState('customers:activeTab', 'history');
   const customerProfileRef = useRef(null);
 
   const handleSelectCustomer = (customerId) => {
@@ -68,40 +76,8 @@ export default function CustomerList({ onNavigateTab }) {
     bank_name: ''
   });
 
-  // Calculate live dynamic outstanding balance for any customer based on posted, non-cancelled invoices
-  const getCustomerDue = (c) => {
-    if (!c) return 0;
-    const targetId = c.id != null ? String(c.id).trim() : '';
-    const targetName = (c.business_name || '').trim().toLowerCase();
-
-    const isMatch = (itemCustId, itemCustName) => {
-      const idStr = itemCustId != null ? String(itemCustId).trim() : '';
-      const nameStr = (itemCustName || '').trim().toLowerCase();
-      if (targetId && idStr && targetId === idStr) return true;
-      if (targetName && nameStr && (targetName === nameStr || nameStr.includes(targetName) || targetName.includes(nameStr))) return true;
-      return false;
-    };
-
-    const custDocs = (salesDocuments || []).filter(d =>
-      d.doc_type !== 'quotation' &&
-      d.status !== 'cancelled' &&
-      isMatch(d.customer_id, d.customer_name)
-    );
-
-    const invoiceDue = custDocs.reduce((sum, d) => {
-      const bal = d.balance_due !== undefined
-        ? Number(d.balance_due)
-        : Math.max(0, (Number(d.grand_total) || 0) - (Number(d.paid_amount) || 0));
-      return sum + Math.max(0, bal);
-    }, 0);
-
-    const currentRec = Number(c.current_receivable || 0);
-
-    if (custDocs.length > 0) {
-      return invoiceDue <= 0 ? 0 : Math.min(invoiceDue, currentRec > 0 ? currentRec : invoiceDue);
-    }
-    return Math.max(0, currentRec);
-  };
+  // The stored total includes verified opening debt; invoice-only totals do not.
+  const getCustomerDue = c => Math.max(0,Number(c?.current_receivable) || 0);
 
   // Filtered Customers
   const filteredCustomers = useMemo(() => {
@@ -124,53 +100,10 @@ export default function CustomerList({ onNavigateTab }) {
   // Currently Selected Customer
   const selectedCust = customers.find(c => String(c.id) === String(selectedCustomerId)) || filteredCustomers[0] || null;
 
-  // Customer Related Data (Matched by both ID and Name)
-  const customerDocs = useMemo(() => {
-    if (!selectedCust) return [];
-    const targetId = selectedCust.id != null ? String(selectedCust.id).trim() : '';
-    const targetName = (selectedCust.business_name || '').trim().toLowerCase();
-
-    return salesDocuments
-      .filter(d => {
-        const dId = d.customer_id != null ? String(d.customer_id).trim() : '';
-        const dName = (d.customer_name || '').trim().toLowerCase();
-        if (targetId && dId && targetId === dId) return true;
-        if (targetName && dName && (targetName === dName || dName.includes(targetName) || targetName.includes(dName))) return true;
-        return false;
-      })
-      .sort((a, b) => new Date(b.created_at || b.doc_date) - new Date(a.created_at || a.doc_date));
-  }, [salesDocuments, selectedCust]);
-
-  const customerPayments = useMemo(() => {
-    if (!selectedCust) return [];
-    const targetId = selectedCust.id != null ? String(selectedCust.id).trim() : '';
-    const targetName = (selectedCust.business_name || '').trim().toLowerCase();
-
-    return payments
-      .filter(p => {
-        const pId = (p.party_id != null ? String(p.party_id) : (p.customer_id != null ? String(p.customer_id) : '')).trim();
-        const pName = (p.customer_name || p.party_name || '').trim().toLowerCase();
-        if (targetId && pId && targetId === pId) return true;
-        if (targetName && pName && (targetName === pName || pName.includes(targetName) || targetName.includes(pName))) return true;
-        return false;
-      })
-      .sort((a, b) => new Date(b.created_at || b.payment_date) - new Date(a.created_at || a.payment_date));
-  }, [payments, selectedCust]);
-
-  const customerCheques = useMemo(() => {
-    if (!selectedCust) return [];
-    const targetId = selectedCust.id != null ? String(selectedCust.id).trim() : '';
-    const targetName = (selectedCust.business_name || '').trim().toLowerCase();
-
-    return cheques
-      .filter(c => {
-        const cId = (c.party_id != null ? String(c.party_id) : '').trim();
-        const cName = (c.party_name || '').trim().toLowerCase();
-        const matches = (targetId && cId && targetId === cId) || (targetName && cName && (targetName === cName || cName.includes(targetName) || targetName.includes(cName)));
-        return matches && c.direction === 'received';
-      })
-      .sort((a, b) => new Date(b.cheque_date || b.created_at) - new Date(a.cheque_date || a.created_at));
-  }, [cheques, selectedCust]);
+  // Exact IDs prevent similarly named businesses from sharing a history.
+  const customerDocs=useMemo(()=>salesDocuments.filter(d=>d.customer_id===selectedCust?.id).sort((a,b)=>String(b.doc_date || b.created_at).localeCompare(String(a.doc_date || a.created_at))),[salesDocuments,selectedCust?.id]);
+  const customerPayments=useMemo(()=>payments.filter(p=>p.party_type==='customer' && p.party_id===selectedCust?.id).sort((a,b)=>String(b.payment_date || b.created_at).localeCompare(String(a.payment_date || a.created_at))),[payments,selectedCust?.id]);
+  const customerCheques=useMemo(()=>cheques.filter(c=>c.party_type==='customer' && c.party_id===selectedCust?.id && c.direction==='received').sort((a,b)=>String(b.cheque_date || b.created_at).localeCompare(String(a.cheque_date || a.created_at))),[cheques,selectedCust?.id]);
 
   // Customer Financial Analytics
   const outstandingDue = getCustomerDue(selectedCust);
@@ -355,6 +288,8 @@ export default function CustomerList({ onNavigateTab }) {
 
   return (
     <div className="customers-workspace" style={{ height: 'calc(100vh - 75px)', display: 'flex', flexDirection: 'column', padding: '10px 14px', gap: 10, overflow: 'hidden' }}>
+      {reporting.error && <p role="alert" className="finance-notice">{reporting.error} Cached account details may be incomplete.</p>}
+      {!complete && !reporting.error && <small>Loading complete account history…</small>}
       {/* Top Stat Summary Bar */}
       <div className="customer-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, flexShrink: 0 }}>
         <div className="panel-card" style={{ padding: '8px 12px', borderLeft: '4px solid #0284c7' }}>
@@ -548,7 +483,8 @@ export default function CustomerList({ onNavigateTab }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => generateStatementPDF(selectedCust, customerDocs, customerCheques, companySettings)}
+                    disabled={!reporting.data || reporting.loading || Boolean(reporting.error)}
+                    onClick={() => downloadReportPdf(partyHistoryReport(buildPartyHistory(reporting.data,'customer',selectedCust.id),'customer'),companySettings.business_name)}
                     className="secondary-button small-button"
                     style={{ fontWeight: 600, color: 'var(--primary)' }}
                   >
@@ -603,6 +539,7 @@ export default function CustomerList({ onNavigateTab }) {
 
               {/* Tab Navigation */}
               <div className="customer-profile-tabs" style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--line)', marginBottom: 12, flexShrink: 0 }}>
+                <button type="button" className={'secondary-button small-button '+(activeTab==='history'?'active':'')} onClick={()=>setActiveTab('history')}>Transaction History</button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('invoices')}
@@ -640,6 +577,7 @@ export default function CustomerList({ onNavigateTab }) {
               {/* Scrollable Tab Body */}
               <div className="customer-profile-tab-body" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
                 {/* Tab 1: Sales Documents & Invoices */}
+              {activeTab === 'history' && <PartyHistory kind="customer" id={selectedCust.id} companyName={companySettings.business_name}/>}
               {activeTab === 'invoices' && (
                 <div className="large-table" style={{ background: '#1c1c1c', border: '1px solid var(--line)', borderRadius: 4 }}>
                   <table>

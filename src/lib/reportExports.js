@@ -4,7 +4,7 @@ import { autoTable } from 'jspdf-autotable';
 const money = value => Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const numeric = type => ['currency', 'number', 'percent'].includes(type);
 const cell = (value, type) => {
-  if (value == null) return numeric(type) ? 'Not recorded' : '';
+  if (value == null) return type === 'date' ? 'Unknown' : numeric(type) ? 'Not recorded' : '';
   if (type === 'currency') return money(value);
   if (type === 'number') return money(value);
   if (type === 'percent') return money(value) + '%';
@@ -12,7 +12,7 @@ const cell = (value, type) => {
   return String(value);
 };
 const totalCells = report => report.columns.map((column, index) => index === 0 ? 'TOTAL'
-  : column.key === 'unitCost' || (report.totals[column.key] == null && !numeric(column.type)) ? '' : cell(report.totals[column.key], column.type));
+  : !Object.hasOwn(report.totals,column.key) ? '' : cell(report.totals[column.key], column.type));
 
 const csvCell = value => {
   const text = String(value ?? '');
@@ -28,11 +28,11 @@ export function reportCsv(report) {
     ['Cost / reporting basis', report.note || ''], [],
     report.columns.map(column => column.label),
     ...report.rows.map(row => report.columns.map(column => row[column.key] == null
-      ? numeric(column.type) ? 'Not recorded' : ''
+      ? column.key === 'periodBalance' && row.status === 'Non-cash' ? '' : column.type === 'date' ? 'Unknown' : numeric(column.type) ? 'Not recorded' : ''
       : column.type === 'date' ? String(row[column.key]).slice(0, 10) : row[column.key]))
   ];
   if (report.totals) rows.push(report.columns.map((column, index) => index === 0 ? 'TOTAL'
-    : column.key === 'unitCost' ? '' : report.totals[column.key] ?? (numeric(column.type) ? 'Not recorded' : '')));
+    : !Object.hasOwn(report.totals,column.key) ? '' : report.totals[column.key] ?? (numeric(column.type) ? 'Not recorded' : '')));
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
 }
 
@@ -70,11 +70,13 @@ export function buildReportPdf(report, companyName) {
   pdf.setFont('helvetica', 'bold');
   pdf.setTextColor(29, 43, 50);
   pdf.setFontSize(19);
-  pdf.text(report.title.toUpperCase(), margin, 23);
+  const titleLines=pdf.splitTextToSize(report.title.toUpperCase(),contentWidth);
+  const titleOffset=Math.max(0,titleLines.length-1)*8;
+  pdf.text(titleLines, margin, 23);
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
   pdf.setTextColor(90, 105, 115);
-  pdf.text('Period: ' + report.period, margin, 30);
+  pdf.text('Period: ' + report.period, margin, 30+titleOffset);
 
   const cardGap = 3;
   const cardWidth = (contentWidth - cardGap * (report.stats.length - 1)) / report.stats.length;
@@ -82,27 +84,35 @@ export function buildReportPdf(report, companyName) {
     const x = margin + index * (cardWidth + cardGap);
     pdf.setFillColor(244, 247, 249);
     pdf.setDrawColor(214, 224, 230);
-    pdf.roundedRect(x, 37, cardWidth, 17, 1, 1, 'FD');
+    pdf.roundedRect(x, 37+titleOffset, cardWidth, 17, 1, 1, 'FD');
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(90, 105, 115);
-    pdf.text(label, x + 3, 42.5);
+    pdf.text(label, x + 3, 42.5+titleOffset);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(10);
     pdf.setTextColor(29, 43, 50);
-    pdf.text((type === 'currency' && value != null ? 'LKR ' : '') + cell(value, type), x + 3, 49.5);
+    pdf.text((type === 'currency' && value != null ? 'LKR ' : '') + cell(value, type), x + 3, 49.5+titleOffset);
   });
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.5);
   pdf.setTextColor(90, 105, 115);
   const noteLines = pdf.splitTextToSize(report.note || '', contentWidth);
-  pdf.text(noteLines, margin, 60);
+  pdf.text(noteLines, margin, 60+titleOffset);
   const productIndex = report.columns.findIndex(column => column.key === 'product');
+  let previousMonth='';
+  const body=report.rows.flatMap(row=>{
+    const cells=report.columns.map(column=>column.key==='periodBalance' && row.status==='Non-cash' && row[column.key]==null ? '' : cell(row[column.key],column.type));
+    const key=String(row.date || '').slice(0,7),month=/^\d{4}-\d{2}$/.test(key)?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(key+'-01T12:00:00Z')):'Unknown date';
+    if(!report.monthHeadings || previousMonth===month)return [cells];
+    previousMonth=month;
+    return [[{content:month,colSpan:report.columns.length,styles:{fillColor:[16,23,31],textColor:255,fontStyle:'bold'}}],cells];
+  });
   autoTable(pdf, {
-    startY: 64 + Math.max(0, noteLines.length - 1) * 3.5,
+    startY: 64+titleOffset + Math.max(0, noteLines.length - 1) * 3.5,
     margin: { top: 18, right: margin, bottom: 16, left: margin },
     head: [report.columns.map(column => column.label)],
-    body: report.rows.length ? report.rows.map(row => report.columns.map(column => cell(row[column.key], column.type)))
+    body: report.rows.length ? body
       : [[{ content: 'No records in this period.', colSpan: report.columns.length, styles: { halign: 'center' } }]],
     foot: report.totals && report.rows.length ? [totalCells(report)] : undefined,
     showFoot: 'lastPage',
@@ -138,4 +148,14 @@ export function buildReportPdf(report, companyName) {
 
 export function downloadReportPdf(report, companyName) {
   buildReportPdf(report, companyName).save(report.fileName + '.pdf');
+}
+
+export function printReport(report, companyName) {
+  const url=buildReportPdf(report,companyName).output('bloburl');
+  const frame=document.createElement('iframe');
+  frame.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+  frame.src=url;
+  frame.onload=()=>{frame.contentWindow?.focus();frame.contentWindow?.print();};
+  document.body.appendChild(frame);
+  setTimeout(()=>{frame.remove();URL.revokeObjectURL(url);},60000);
 }
